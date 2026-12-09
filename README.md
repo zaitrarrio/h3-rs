@@ -163,15 +163,78 @@ cargo build --release --features cuda      # + CUDA (no CUDA toolkit needed to b
 ### Download
 
 ```bash
+h3 download --variant fasth3-v2 --dry-run   # list the files and sizes first
+h3 download --variant fasth3-v2             # base tree into ./h3, V2 into ./fasth3-v2
+h3 download --variant h3-plug4 --variant-dir plug4
+```
+
+`h3 download` fetches a variant's weights from Hugging Face, where every
+tree in the table above lives publicly — no account, no credentials.
+`HF_TOKEN` is the documented credential path for gated repos and rate
+limits: set it in the environment (never as an argument or in a log
+line) and the command sends it as a Bearer token. The transfer itself
+runs through `weights`, the shared ranged-transfer library (`weights-rs`,
+the same pinned revision ltx-rs uses): parallel ranged GETs with
+`DEST.part` + `DEST.part.done` resume, so an interrupted download
+finishes where it stopped. It downloads only what a run loads: the base tree's `transformer/` (when the
+variant has none of its own), `vae/`, `audio_vae/`, `text_encoder/`,
+`tokenizer/` and `processor/`, plus the variant's own `transformer/` (or
+`transformer_ref/`), adapters and `fastvideo_inference.json`. A variant
+repository's own copies of the text encoder and VAEs are never fetched —
+the base tree's are used. Every file is verified (size, and sha256 from
+the repo's LFS record), a partial file resumes with HTTP Range, and the
+free-space pre-check fails fast with the required vs available bytes
+before anything is downloaded. Re-running the command skips verified
+files, so an interrupted download finishes where it stopped. `--only
+PATH` (repeatable) restricts the plan to one file or directory, and
+`--dry-run` lists the plan without downloading.
+
+Sizes (Hugging Face, December 2026; the base tree's text encoder is
+64 GiB of it — the base tree is ~144 GB without `transformer_ref/`,
+~210 GB with it):
+
+| `--variant` | into `--model-dir` | into `--variant-dir` | total |
+|---|---|---|---|
+| `h3` | 210 GB (incl. `transformer_ref/`; `--no-ref`: 144 GB) | — (same tree) | 210 GB |
+| `h3-plug4` | 210 GB | 2.8 GB (`generator_lora.pt`, see below) | 213 GB |
+| `h3-turbo4` / `-ref` / `turbo8` / `-ref` | 144 GB | 1.4–1.5 GB (the LoRA) | 146 GB |
+| `h3-cfg` | 144 GB | 2.8 GB | 147 GB |
+| `fasth3-v1` / `fasth3-v2` | 78 GB | 70 GB | 148 GB |
+| `fasth3-trim` | 78 GB | 12 GB | 90 GB |
+| `fasth3-omni` | 78 GB | 70 GB (`transformer_ref/`) | 148 GB |
+| `pika-flex` | 78 GB | 138 GB (both DiTs + both task LoRAs) | 216 GB |
+| `pika-plug4` | 78 GB | 141 GB (Pika's trees + the plug pickle) | 219 GB |
+| `longlive-h3` | 144 GB (incl. `transformer_ref/`) | 66 GB | 210 GB |
+| `regen-2k` | 78 GB | 87 GB (`base_model/transformer`, `lora/`, `vae_fast/`, `latent_upsampler/`) | 165 GB |
+
+No prompt-embeddings download is needed: prompts are encoded live by
+the base tree's Qwen3-VL text encoder, or precomputed once with
+`h3 encode` into a gallery (`generate --embeds`, `serve --gallery`).
+
+The private R2 mirror (`fv-weights`, no public URL) cannot be read by a
+binary holding no Cloudflare credentials, so R2 goes through a fetch
+plan: `scripts/runpod/fetch_plan.py` mints 6-hour presigned URLs with the
+operator's credentials, and `h3 download --plan plan.txt [--dest-root
+DIR]` downloads those lines. A plan's files verify by size only (the plan
+carries no sha256) and its URLs go stale when they expire — re-mint the
+plan; already-downloaded files are skipped.
+
+Two weights need a step after the download: LongLive-Plug ships as a
+torch pickle (`generator_lora.pt`), converted with
+`python3 scripts/reference/convert_longlive_plug.py <variant-dir>`
+before `generate` reads it; and `regen-2k` also needs `adaln_t_table.bin`
+(1025×8 f32), which is not a file of any Hugging Face repo — fetch it
+separately, as the Regenerate-at-2K section says. `--tae` also fetches
+the TAEH3 preview decoder (`madebyollin/taehv`), whose repo is gated and
+needs `HF_TOKEN`.
+
+The manual equivalent is still `huggingface-cli`:
+
+```bash
 huggingface-cli download MiniMaxAI/MiniMax-H3 \
     --include "vae/*" "audio_vae/*" "text_encoder/*" "tokenizer/*" "transformer/*" --local-dir h3
 huggingface-cli download FastVideo/FastVideo-FastH3-8-Step-V2 --local-dir fasth3-v2
-huggingface-cli download madebyollin/taehv taeh3.safetensors --local-dir h3      # optional preview decoder
 ```
-
-The base tree is ~95 GB (text encoder 64 GB). A variant directory holds its
-own `transformer/` (or adapters) and `fastvideo_inference.json`, which `h3`
-reads to set the sampler and VSA.
 
 ### Fit the card
 

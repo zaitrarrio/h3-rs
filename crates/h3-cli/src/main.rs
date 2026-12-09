@@ -28,6 +28,7 @@ use h3_model::{
 use h3_text::image::Image;
 use std::path::{Path, PathBuf};
 
+mod download;
 mod encoder;
 mod finish;
 mod gallery;
@@ -524,6 +525,60 @@ enum Cmd {
         /// Where each job gets its own working directory.
         #[arg(long, default_value = "/tmp/h3-jobs")]
         work_dir: PathBuf,
+    },
+    /// Fetch a variant's weights from Hugging Face (public, no
+    /// credentials) or from an R2 fetch plan (`--plan`, presigned URLs
+    /// minted by `scripts/runpod/fetch_plan.py`). Verifies every file
+    /// (size + sha256), resumes partial downloads, and pre-checks free
+    /// disk space before downloading anything.
+    Download {
+        /// Which release: h3 | h3-plug4 | h3-turbo4 | h3-turbo8 | h3-cfg | fasth3-v1 | fasth3-v2 | fasth3-trim | fasth3-omni | pika-flex | pika-plug4 | regen-2k | longlive-h3.
+        #[arg(long, default_value = "fasth3-v2")]
+        variant: String,
+        /// Only the adapters for this task (Pika's fl2va / ref2va).
+        #[arg(long)]
+        task: Option<String>,
+        /// Where the base tree lands (DiT when the variant has none of its
+        /// own, VAEs, text encoder, tokenizer).
+        #[arg(long, default_value = "h3")]
+        model_dir: PathBuf,
+        /// Where the variant's own tree lands (default: the variant's name,
+        /// or --model-dir when the variant is the base tree).
+        #[arg(long)]
+        variant_dir: Option<PathBuf>,
+        /// Hugging Face revision (branch, tag or commit).
+        #[arg(long, default_value = "main")]
+        revision: String,
+        /// Only the base tree (the README's base download).
+        #[arg(long, default_value_t = false)]
+        base_only: bool,
+        /// Only the variant's own tree (its transformer, adapters, contract).
+        #[arg(long, default_value_t = false)]
+        variant_only: bool,
+        /// Skip the base transformer_ref/ (Ref2VA's second DiT).
+        #[arg(long, default_value_t = false)]
+        no_ref: bool,
+        /// Also fetch the TAEH3 preview decoder (madebyollin/taehv: gated,
+        /// needs HF_TOKEN).
+        #[arg(long, default_value_t = false)]
+        tae: bool,
+        /// Only these repo paths (an exact file, or a directory prefix
+        /// ending in `/`); repeatable.
+        #[arg(long = "only")]
+        only: Vec<String>,
+        /// Re-download even files that already verify.
+        #[arg(long, default_value_t = false)]
+        force: bool,
+        /// List the files, sizes and disk check; download nothing.
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+        /// An R2 fetch plan (`scripts/runpod/fetch_plan.py` output) instead
+        /// of Hugging Face.
+        #[arg(long)]
+        plan: Option<PathBuf>,
+        /// Remap a plan's `/workspace/weights` prefix onto this directory.
+        #[arg(long)]
+        dest_root: Option<PathBuf>,
     },
     /// Run the local engine and the prompt-to-clip demo page.
     Serve {
@@ -1297,6 +1352,43 @@ fn main() -> Result<()> {
                 total as f64 / 1e9,
                 t0.elapsed().as_secs_f64()
             );
+        }
+        Cmd::Download {
+            variant,
+            task,
+            model_dir,
+            variant_dir,
+            revision,
+            base_only,
+            variant_only,
+            no_ref,
+            tae,
+            only,
+            force,
+            dry_run,
+            plan,
+            dest_root,
+        } => {
+            let task = task
+                .map(|t| t.parse::<Task>())
+                .transpose()
+                .map_err(|e| anyhow!(e))?;
+            download::run(download::Options {
+                variant,
+                task,
+                model_dir,
+                variant_dir,
+                revision,
+                base_only,
+                variant_only,
+                no_ref,
+                tae,
+                only,
+                force,
+                dry_run,
+                plan,
+                dest_root,
+            })?
         }
         Cmd::Serve {
             model,
