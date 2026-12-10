@@ -6,6 +6,7 @@
 pub mod audio_vae;
 pub mod check;
 pub mod chunked;
+pub mod clock;
 pub mod dit;
 pub mod esrgan;
 pub mod fast_vae;

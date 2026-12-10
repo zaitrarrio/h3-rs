@@ -15,6 +15,18 @@
 use crate::quant::{Mxfp8, Nvfp4, Q4, Q4Packed, Q8};
 use crate::vsa::VsaSpec;
 
+/// A point in a backend's queue ([`Backend::mark`]).
+pub trait Mark: Send + Sync {
+    /// Whether everything queued before the mark has finished (never blocks).
+    fn done(&self) -> bool;
+    /// Block until [`Mark::done`].
+    fn wait(&self);
+    /// Device seconds from `earlier` to this mark, both done; `None` when
+    /// `earlier` is not this backend's.
+    fn secs_since(&self, earlier: &dyn Mark) -> Option<f64>;
+    fn as_any(&self) -> &dyn std::any::Any;
+}
+
 /// Epilogue activation of [`Backend::linear`] and [`Backend::group_norm`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -510,6 +522,12 @@ pub trait Backend {
     }
     /// Wait for queued work (timing only; downloads synchronise themselves).
     fn sync(&self);
+    /// A marker after the work queued so far, for timing steps without a
+    /// [`Backend::sync`] per step (fastvideo-rs's lazy step events). `None`
+    /// (the default): the caller syncs and times on the host.
+    fn mark(&self) -> Option<Box<dyn Mark>> {
+        None
+    }
     /// Per-kernel device time since the last [`Backend::profile_reset`], when
     /// profiling is on (`H3_PROFILE=1`).
     fn profile_report(&self) -> Option<String> {

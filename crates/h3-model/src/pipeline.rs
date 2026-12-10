@@ -4,6 +4,7 @@
 //! Omni's Parallel Decoding Distillation blocks. Regen-2K is in
 //! [`crate::regen`].
 
+use crate::clock::StepClock;
 use crate::{
     audio_vae::{AudioLatents, AudioVae},
     chunked::{ChunkPlan, ChunkRun, MemoryInput},
@@ -542,8 +543,20 @@ impl<B: Backend> Pipeline<B> {
         let noise_a = be.alloc(off_a + na_t);
         // Renoise draws from a generator seeded seed + 1 (Pika).
         let mut renoise_rng = Rng::new(req.seed.wrapping_add(1));
+        // No sync per step: the host builds the next step's modulation and
+        // noise while the device runs this one (`clock::StepClock`).
+        let mut clock = StepClock::start(be);
+        let mut report = |done: Vec<(usize, f64)>, t: &mut Timings| {
+            for (index, secs) in done {
+                t.steps_s.push(secs);
+                on(Event::Step {
+                    index,
+                    total: steps,
+                    secs,
+                });
+            }
+        };
         for i in 0..steps {
-            let ts = Instant::now();
             let (unique, inverse) = &per_step[i];
             let dense = i < req.dense_first_steps;
             let mods: StepMods<B> =
@@ -602,7 +615,7 @@ impl<B: Backend> Pipeline<B> {
             be.flow_step(&x_v, off_v, &v_out, off_v, Some(&noise_v), nv_t, fv);
             let fa = step_of(sa, off_a, na_t, &noise_a, &mut renoise_rng);
             be.flow_step(&x_a, off_a, &a_out, off_a, Some(&noise_a), na_t, fa);
-            be.sync();
+            report(clock.step(be), t);
             if std::env::var("H3_TRACE").is_ok_and(|v| v.parse::<usize>().is_ok_and(|n| n > 0)) {
                 for (tag, buf) in [("video", &x_v), ("audio", &x_a)] {
                     let v = be.download(buf);
@@ -619,13 +632,8 @@ impl<B: Backend> Pipeline<B> {
                     );
                 }
             }
-            t.steps_s.push(ts.elapsed().as_secs_f64());
-            on(Event::Step {
-                index: i,
-                total: steps,
-                secs: ts.elapsed().as_secs_f64(),
-            });
         }
+        report(clock.finish(), t);
         let rows = be.download(&x_v);
         let latent = unpatch_rows(
             &rows[off_v..off_v + nv_t],

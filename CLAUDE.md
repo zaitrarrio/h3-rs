@@ -67,6 +67,16 @@ State and invariants only; the reasoning is in `docs/design.md`.
   parity; 3 dense first steps 124.0 / 116.8 against 118.0 / 109.6 s; V2
   at ComfyUI's budget 44.7 s denoise (dense steps 8.1 s, sparse 4.6 s),
   still behind V2 at keep 20 % (42.2 s), which stays the recipe.
+- No host wait in the step loop (fastvideo-rs's lazy step events,
+  `docs/perf/h3-denoise-graphs.md` there): small compute-stream uploads and
+  every `write` go through a pinned ring (ltx-rs's, 128 MB, sources ≤ 32
+  MB, checked before the prefetch bounce buffer; `H3_CUDA_NO_PIN=1` turns
+  both off) instead of a pageable copy + stream sync each, and the
+  `generate` / `regen2k` loops record an event per step (`Backend::mark`,
+  `clock::StepClock`; `H3_STEP_SYNC=1` restores the sync per step). The
+  chunked sampler draws its fresh noise before reading the pass back (same
+  draws, same order). Byte-identical by construction; not yet measured on
+  a GPU.
 - MXFP8 (`--weights mxfp8`, `quant::Mxfp8`): W8A8, E4M3 codes with one E8M0
   scale per 32 input columns in cuBLASLt's `VEC32_UE8M0` swizzle
   (`mx_scale_offset`, rows padded to 128, groups to 4), the E4M3 / E8M0

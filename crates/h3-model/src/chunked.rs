@@ -502,16 +502,18 @@ impl<B: Backend> H3Dit<B> {
                     None,
                     Some((&video_out, &audio_out)),
                 );
-                let mut vv = be.download(&video_out);
-                vv.truncate(nv * vp);
-                let mut av = be.download(&audio_out);
-                av.truncate(na * ap);
+                // The fresh noise is drawn while the device runs the pass
+                // (the same draws in the same order), then the outputs are read.
                 let fresh_v = video_noise_of(
                     noise.draw(&[c_in, g.frames(b).len(), lh, lw])?,
                     g.frames(b).len(),
                 );
                 let fresh_a =
                     audio_rows_of(&noise.draw(&[AUDIO_CHANNELS, ap, ar.len()])?, ap, ar.len());
+                let mut vv = be.download(&video_out);
+                vv.truncate(nv * vp);
+                let mut av = be.download(&audio_out);
+                av.truncate(na * ap);
                 let step = |x: &mut [f32], v: &[f32], n: &[f32], sigma: f32, next: f32| {
                     let keep = 1.0 - next;
                     for ((x, &v), &n) in x.iter_mut().zip(v).zip(n) {

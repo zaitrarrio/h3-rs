@@ -8,6 +8,7 @@
 //! 16-pixel grid). The released pipeline writes a silent video: the audio
 //! stream (encoded silence) only conditions the DiT.
 
+use crate::clock::StepClock;
 use crate::{
     audio_vae::AudioVae,
     dit::{Attention, H3Dit, StepMods, Workspace},
@@ -249,8 +250,15 @@ impl<B: Backend> Regen<B> {
         let x_a = be.upload(&audio_rows);
         let v_out = be.alloc(x_rows.len());
         let a_out = be.alloc(audio_rows.len());
+        let total = sigmas.len() - 1;
+        let mut clock = StepClock::start(be);
+        let mut report = |done: Vec<(usize, f64)>, t: &mut Timings| {
+            for (index, secs) in done {
+                t.steps_s.push(secs);
+                on(Event::Step { index, total, secs });
+            }
+        };
         for i in 0..sigmas.len() - 1 {
-            let ts = Instant::now();
             let (sigma, next) = (sigmas[i] as f32, sigmas[i + 1] as f32);
             let (unique, inverse) = row_timesteps(&layout, 1.0 - sigma, 1.0, 1.0, 1.0);
             let mods: StepMods<B> =
@@ -267,14 +275,9 @@ impl<B: Backend> Regen<B> {
                 x_rows.len(),
                 FlowStep::Euler { sigma, next },
             );
-            be.sync();
-            t.steps_s.push(ts.elapsed().as_secs_f64());
-            on(Event::Step {
-                index: i,
-                total: sigmas.len() - 1,
-                secs: ts.elapsed().as_secs_f64(),
-            });
+            report(clock.step(be), &mut t);
         }
+        report(clock.finish(), &mut t);
         let rows = be.download(&x_v);
         // The 2K denoise's activations, tables and step buffers are done with:
         // free them before the decoder allocates its own (the run peaked at
