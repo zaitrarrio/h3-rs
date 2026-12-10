@@ -81,7 +81,11 @@ State and invariants only; the reasoning is in `docs/design.md`.
   first-call MXFP8 whole / split choice (49.8 dB) and is byte-identical
   with `H3_CUDA_MX_SPLIT_MIN` set; denoise unchanged (35.9 s), V2 decode
   6.1–6.2 s against 6.8–7.4 s without the ring; 205 / 205 checks, also
-  under `H3_STREAM_STRESS=1`.
+  under `H3_STREAM_STRESS=1`. Measured and not kept: a head_split with
+  four channels per lane (`hd = 128`) ran 0.748 against 0.759 ms per V2
+  call (~1 TB/s already), 0.08 s of the denoise
+  (`docs/runs/2026-12-10-runpod-pro6000-round2`): a gain there needs the
+  QK norm and RoPE in the QKV GEMM's epilogue.
 - MXFP8 (`--weights mxfp8`, `quant::Mxfp8`): W8A8, E4M3 codes with one E8M0
   scale per 32 input columns in cuBLASLt's `VEC32_UE8M0` swizzle
   (`mx_scale_offset`, rows padded to 128, groups to 4), the E4M3 / E8M0
