@@ -75,8 +75,13 @@ State and invariants only; the reasoning is in `docs/design.md`.
   `generate` / `regen2k` loops record an event per step (`Backend::mark`,
   `clock::StepClock`; `H3_STEP_SYNC=1` restores the sync per step). The
   chunked sampler draws its fresh noise before reading the pass back (same
-  draws, same order). Byte-identical by construction; not yet measured on
-  a GPU.
+  draws, same order). On an RTX PRO 6000 Server Edition (`docs/runs/2026-12-10-runpod-pro6000-lazy-steps`):
+  LongLive-H3 clips byte-identical with and without both switches; V2's
+  `H3_STEP_SYNC=1` alone byte-identical, `H3_CUDA_NO_PIN=1` flips a
+  first-call MXFP8 whole / split choice (49.8 dB) and is byte-identical
+  with `H3_CUDA_MX_SPLIT_MIN` set; denoise unchanged (35.9 s), V2 decode
+  6.1–6.2 s against 6.8–7.4 s without the ring; 205 / 205 checks, also
+  under `H3_STREAM_STRESS=1`.
 - MXFP8 (`--weights mxfp8`, `quant::Mxfp8`): W8A8, E4M3 codes with one E8M0
   scale per 32 input columns in cuBLASLt's `VEC32_UE8M0` swizzle
   (`mx_scale_offset`, rows padded to 128, groups to 4), the E4M3 / E8M0
