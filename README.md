@@ -69,7 +69,7 @@ WebGPU backend runs them through Metal.
 | `cpu` | anywhere | f32 | the reference every backend is checked against (`cargo test --workspace`) |
 | `wgpu` | NVIDIA, AMD, Intel, Apple (Vulkan / DX12 / Metal) | f32 activations, f16 weights (int8 / int4 weight-only) | 90 / 90 checks on an RTX A6000 (NVIDIA Vulkan) and on lavapipe in CI; runs the full 1344×768×124 geometry at 7.6 s per block on the A6000, 16× slower than CUDA |
 | `cuda` | NVIDIA sm_80+ | bf16, cuBLASLt GEMMs, tensor-core attention and VSA | 90 / 90 checks on an RTX A6000; real clips from FastH3-V2 and FastH3-Trim |
-| `metal` | Apple Silicon (macOS only, `--features metal`) | f32 activations, f16 weights (int8 / int4 weight-only, in-kernel dequant) | implemented, Linux + darwin-target checks clean; `h3 check --backend metal` not yet run on a Mac — see `docs/metal.md` / `docs/nomac-test.md` |
+| `metal` | Apple Silicon (macOS only, `--features metal`) | f32 activations, f16 weights (int8 / int4 weight-only, in-kernel dequant) | implemented, Linux + darwin-target checks clean; `h3 check --backend metal` 205 / 205 on a virtual Mac (paravirtual GPU) and one real-weights clip there; not yet on Apple Silicon hardware, explicit-only — see `docs/metal.md` / `docs/nomac-test.md` |
 
 Measured on a vast.ai **RTX A6000** (48 GB, 300 W, driver 570.195.03),
 1344×768×124 (5.2 s), VSA 0.8, int8 weights, precomputed AdaLN tables

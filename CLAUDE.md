@@ -13,9 +13,16 @@ State and invariants only; the reasoning is in `docs/design.md`.
   the row-chunked GEMM / head_split paths; CUDA kernels are NVRTC-compiled
   in `cargo test -p h3-cuda`. Neither has run on AMD / Apple. Metal
   (`crates/h3-metal`, `--backend metal`, `docs/metal.md`) is implemented
-  and checks clean on Linux / darwin-target, but `h3 check --backend metal`
-  has **not yet run on a Mac** — see `docs/nomac-test.md`. Until it does,
-  Auto never picks Metal; it is explicit-only.
+  and checks clean on Linux / darwin-target; `h3 check --backend metal`
+  has passed on a **virtual Mac** only (WarpBuild macOS 26, Apple M2 Pro
+  (Virtual) paravirtual GPU: 205 / 205, also with every attention call
+  chunked), where the first real-weights Metal clip ran
+  (`docs/runs/2026-12-11-warpbuild-mac-metal-real-weights`). A failed
+  command buffer panics with the GPU's error (Metal drops it and every
+  later one silently: a grey clip), attention runs `fw_attention_sg` in
+  chunks under the GPU watchdog (`H3_METAL_ATTN_WORK`, `H3_METAL_BATCH`,
+  `H3_METAL_ATTN_V1=1`). Not yet on Apple Silicon hardware
+  (`docs/nomac-test.md`): Auto never picks Metal; it is explicit-only.
 - No speed claim without a measurement on named hardware (card, driver,
   power limit) recorded under `docs/runs/`. 1344×768×124, VSA 0.8, per
   block / per real FastH3-V2 forward: RTX A6000 470 ms / 25.1 s (int8), L40S
