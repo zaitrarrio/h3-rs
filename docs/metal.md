@@ -30,8 +30,20 @@ the CLI reports a clear message instead of failing to build.
   `alloc` is zero-filled on the host (Metal does not zero-fill).
   `write` flushes + waits, then host memcpy. `copy` via a blit encoder
   (temp alloc for same-buffer copies).
-- **Dispatch**: one command encoder, submitted in batches of 64; host
-  read/write flushes first, so queue order matches program order. No
+- **Dispatch**: one command encoder, submitted in batches of 64
+  (`H3_METAL_BATCH=n`; `1` isolates one dispatch); host read/write flushes
+  first, so queue order matches program order. Every committed command
+  buffer is tracked and checked on completion: an `Error` status (a GPU
+  watchdog timeout or hang, a fault) panics with the NSError code /
+  description and the kernels and grids the buffer held. Metal itself
+  drops a failed buffer and every one after it silently, which made a grey
+  clip with silent audio
+  (`docs/runs/2026-12-11-warpbuild-mac-metal-real-weights`).
+- **Attention under the watchdog**: an attention call is split into chunks
+  of heads × row tiles, one command buffer each, bounded by
+  `H3_METAL_ATTN_WORK` query-key MACs (default 2^31, ~1/100 of a 288p
+  call); a whole 288p call (56 heads, 5.4k rows and keys, d 128) ran past a
+  virtual Mac's GPU watchdog. No
   binding-size chunking for most ops (Metal buffers are far larger than
   WebGPU's), but `linear` and `head_split` keep the row-chunked path keyed
   off `device.max_buffer_length()`, with 256-byte-aligned `sub_range`
@@ -50,7 +62,7 @@ the CLI reports a clear message instead of failing to build.
 | `norm.metal` | `norm.wgsl` (rms / residual-rms / layer, gates, modulation) |
 | `linear.metal` | `linear4.wgsl` (128×128 tiles, BK=16) |
 | `head_split.metal` | `head_split.wgsl` (per-head RMS, rotate-half RoPE) |
-| `attention.metal` | `attention.wgsl` — **fallback online-softmax kernel** (BK=16, head_dim ≤ 128), not the flash3 kernel: correct first, fused second |
+| `attention.metal` | `fw_attention_sg` (default): a simdgroup per query row, 8 rows per 256-thread threadgroup, each lane 4 head dims as `float4` in registers, `simd_sum` scores, online softmax, K/V tiles of 16 keys in threadgroup memory; `fw_attention` (`H3_METAL_ATTN_V1=1`): `attention.wgsl`'s scalar online-softmax kernel, a thread per row, whose `qr[128]` / `acc[128]` live in memory (it hung a virtual Mac's GPU even chunked). Neither is flash3; head_dim ≤ 128 |
 | `attn_qk8.metal` | `attn_qk8.wgsl` modes 0–4 |
 | `attn_pv8.metal` | `attn_pv8.wgsl` (log2 scores, E4M3 P·V) |
 | `vsa.metal` | `vsa_pool` + `vsa_coarse` (faithful port, threadgroup atomics + bitmask + threshold binary search) + `vsa_qk8` + new `fw_vsa_fine` (one thread per query row/head, online softmax over selected tiles; pv8 two-pass) |
@@ -76,12 +88,18 @@ equivalent to flash3's in-kernel gate add).
 
 ## Known v1 limits
 
-- Attention is the fallback online-softmax kernel, not flash3 — slower
-  than the CUDA flash path, but correct; a fused flash3 port is future
-  work.
+- Attention is `fw_attention_sg` (simdgroup online softmax), not flash3 —
+  slower than the CUDA flash path, but correct; a fused flash3 port is
+  future work.
 - Convolutions are the direct/implicit-GEMM kernels, no Winograd.
 - VSA selection is on-GPU (coarse), but the fine stage is one thread per
   (query row, head) rather than a fused flash kernel.
 - No profiling yet (`profile_report` is the trait default).
-- `h3 check --backend metal` has **not yet run on a Mac** — see
-  `docs/nomac-test.md`. Do not claim Metal passes until it does.
+- `h3 check --backend metal` has passed on a **virtual Mac only**: 205 /
+  205 plain and 205 / 205 with `H3_METAL_ATTN_WORK=1` (every attention call
+  chunked) on a WarpBuild macOS 26 VM (Apple M2 Pro (Virtual), a
+  paravirtual GPU), and the first real-weights Metal clip ran there
+  (h3-plug4 int4 streamed, 288p × 124: denoise 788 s, decode 330 s, 1447 s
+  wall, 29.8 GB; `docs/runs/2026-12-11-warpbuild-mac-metal-real-weights`).
+  It has not run on Apple Silicon hardware (`docs/nomac-test.md`), so Auto
+  still never picks Metal and no speed claim is made.

@@ -37,8 +37,75 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
-/// Submit after this many recorded dispatches.
+/// Submit after this many recorded dispatches (`H3_METAL_BATCH` overrides).
 const BATCH: usize = 64;
+
+/// Query-key multiply-adds (64 rows × keys × head dim per tile) one
+/// attention command buffer may hold (`H3_METAL_ATTN_WORK`, default 2^31,
+/// about 1/100 of a 288p call).
+fn attn_chunk_work() -> usize {
+    static W: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *W.get_or_init(|| {
+        std::env::var("H3_METAL_ATTN_WORK")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&n: &usize| n > 0)
+            .unwrap_or(1 << 31)
+    })
+}
+
+fn batch() -> usize {
+    static B: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *B.get_or_init(|| {
+        std::env::var("H3_METAL_BATCH")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&n: &usize| n > 0)
+            .unwrap_or(BATCH)
+    })
+}
+
+/// Panic with the GPU's own message when a command buffer failed: Metal
+/// carries on after a failed buffer (a timeout or a fault), and the work
+/// after it leaves its outputs untouched, which a run would otherwise turn
+/// into a silent grey clip.
+#[allow(unexpected_cfgs)] // objc 0.2 macros test `feature = "cargo-clippy"`
+fn check(cb: &metal::CommandBufferRef, kernels: &[String]) {
+    use metal::objc::{msg_send, runtime::Object, sel, sel_impl};
+    if cb.status() != metal::MTLCommandBufferStatus::Error {
+        return;
+    }
+    let msg = unsafe {
+        let err: *mut Object = msg_send![cb, error];
+        if err.is_null() {
+            "no error object".to_string()
+        } else {
+            let code: isize = msg_send![err, code];
+            let d: *mut Object = msg_send![err, localizedDescription];
+            let c: *const std::ffi::c_char = msg_send![d, UTF8String];
+            let text = if c.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr(c).to_string_lossy().into_owned()
+            };
+            format!("code {code}: {text}")
+        }
+    };
+    let mut seen: Vec<(&str, usize)> = Vec::new();
+    for k in kernels {
+        match seen.iter_mut().find(|(n, _)| *n == k.as_str()) {
+            Some(e) => e.1 += 1,
+            None => seen.push((k.as_str(), 1)),
+        }
+    }
+    let list: Vec<String> = seen.iter().map(|(n, c)| format!("{n} ×{c}")).collect();
+    panic!(
+        "Metal command buffer failed ({msg}); its work and everything queued after it did not run. \
+         It held {} dispatches: {} (H3_METAL_BATCH=1 isolates one)",
+        kernels.len(),
+        list.join(", ")
+    );
+}
 /// Max threadgroups per dispatch dimension.
 const MAX_DIM: u32 = 65535;
 /// VSA coarse stage holds at most this many tiles.
@@ -106,6 +173,8 @@ struct Pending {
     cmdbuf: Option<CommandBuffer>,
     enc: Option<ComputeCommandEncoder>,
     n: usize,
+    /// The recorded dispatches' kernels and grids, named in a failure.
+    kernels: Vec<String>,
 }
 
 struct Inner {
@@ -114,7 +183,11 @@ struct Inner {
     pipelines: Mutex<HashMap<String, ComputePipelineState>>,
     dummy: MBuf,
     pending: Mutex<Pending>,
-    last: Mutex<Option<CommandBuffer>>,
+    /// Committed command buffers not yet waited for (completed ones are
+    /// checked and dropped as new ones are committed).
+    inflight: Mutex<Vec<(CommandBuffer, Vec<String>)>>,
+    /// Pipeline state (by pointer) -> its cache key, to name kernels.
+    names: Mutex<HashMap<usize, String>>,
 }
 
 pub struct Metal {
@@ -151,8 +224,10 @@ impl Metal {
                     cmdbuf: None,
                     enc: None,
                     n: 0,
+                    kernels: Vec::new(),
                 }),
-                last: Mutex::new(None),
+                inflight: Mutex::new(Vec::new()),
+                names: Mutex::new(HashMap::new()),
             }),
         })
     }
@@ -191,6 +266,10 @@ impl Metal {
             .new_compute_pipeline_state_with_function(&fun)
             .unwrap_or_else(|e| panic!("metal: pipeline {key}: {e}"));
         map.insert(key.to_string(), p.clone());
+        self.inner.names.lock().unwrap().insert(
+            &*p as *const metal::ComputePipelineStateRef as usize,
+            key.to_string(),
+        );
         p
     }
 
@@ -316,15 +395,26 @@ impl Metal {
             MTLSize::new(groups.0 as u64, groups.1 as u64, groups.2 as u64),
             MTLSize::new(threads.0 as u64, threads.1 as u64, threads.2 as u64),
         );
+        let name = self
+            .inner
+            .names
+            .lock()
+            .unwrap()
+            .get(&(&**pipe as *const metal::ComputePipelineStateRef as usize))
+            .cloned()
+            .unwrap_or_else(|| "?".into());
+        pend.kernels
+            .push(format!("{name}[{}x{}x{}]", groups.0, groups.1, groups.2));
         pend.n += 1;
-        if pend.n >= BATCH {
+        if pend.n >= batch() {
             let enc = pend.enc.take().unwrap();
             let cb = pend.cmdbuf.take().unwrap();
+            let kernels = std::mem::take(&mut pend.kernels);
             pend.n = 0;
             drop(pend);
             enc.end_encoding();
             cb.commit();
-            *self.inner.last.lock().unwrap() = Some(cb);
+            self.committed(cb, kernels);
         }
     }
 
@@ -333,19 +423,38 @@ impl Metal {
         let mut pend = self.inner.pending.lock().unwrap();
         let enc = pend.enc.take();
         let cb = pend.cmdbuf.take();
+        let kernels = std::mem::take(&mut pend.kernels);
         pend.n = 0;
         drop(pend);
         if let (Some(enc), Some(cb)) = (enc, cb) {
             enc.end_encoding();
             cb.commit();
-            *self.inner.last.lock().unwrap() = Some(cb);
+            self.committed(cb, kernels);
         }
     }
 
-    /// Wait for the last submitted command buffer, if any.
+    /// Track a committed command buffer; check the finished ones.
+    fn committed(&self, cb: CommandBuffer, kernels: Vec<String>) {
+        use metal::MTLCommandBufferStatus as S;
+        let mut v = self.inner.inflight.lock().unwrap();
+        v.retain(|(c, k)| {
+            let st = c.status();
+            if matches!(st, S::Completed | S::Error) {
+                check(c, k);
+                false
+            } else {
+                true
+            }
+        });
+        v.push((cb, kernels));
+    }
+
+    /// Wait for every submitted command buffer and check each.
     fn wait_last(&self) {
-        if let Some(last) = self.inner.last.lock().unwrap().as_ref() {
-            last.wait_until_completed();
+        let v = std::mem::take(&mut *self.inner.inflight.lock().unwrap());
+        for (c, k) in &v {
+            c.wait_until_completed();
+            check(c, k);
         }
     }
 }
@@ -753,24 +862,73 @@ impl Metal {
     ) {
         assert!(d <= 128, "attention kernel supports head_dim <= 128");
         assert!(heads.is_multiple_of(kv_heads));
-        let pipe = self.pipeline("attention", "fw_attention", shaders::ATTENTION.to_string());
-        let p = [
-            heads as u32,
-            (heads / kv_heads) as u32,
-            sq as u32,
-            sk as u32,
-            d as u32,
-            (1.0 / (d as f32).sqrt()).to_bits(),
-            causal as u32,
-            0,
-        ];
-        self.dispatch(
-            &pipe,
-            &p,
-            &[q, k, v, out],
-            (sq.div_ceil(64) as u32, heads as u32, 1),
-            (64, 1, 1),
-        );
+        // fw_attention_sg (a simdgroup per row, registers only) unless
+        // H3_METAL_ATTN_V1=1 asks for the scalar fallback (a thread per row).
+        let v1 = std::env::var("H3_METAL_ATTN_V1").is_ok_and(|v| v == "1");
+        let (pipe, rows, threads) = if v1 {
+            (
+                self.pipeline("attention", "fw_attention", shaders::ATTENTION.to_string()),
+                64,
+                64,
+            )
+        } else {
+            (
+                self.pipeline(
+                    "attention_sg",
+                    "fw_attention_sg",
+                    shaders::ATTENTION.to_string(),
+                ),
+                8,
+                256,
+            )
+        };
+        // One command buffer per chunk of (heads × 64-row tiles) whose
+        // query-key products stay under `attn_chunk_work()`: a whole call at
+        // 288p (56 heads, 5.4k rows and keys) ran past the GPU watchdog of a
+        // virtual Mac (kIOGPUCommandBufferCallbackErrorTimeout), and every
+        // later command buffer was dropped with it.
+        let tiles = sq.div_ceil(rows);
+        let per_tile = rows * sk.max(1) * d;
+        let budget = attn_chunk_work();
+        let (hc, tc) = if heads * tiles * per_tile <= budget {
+            (heads, tiles)
+        } else if tiles * per_tile <= budget {
+            ((budget / (tiles * per_tile)).max(1), tiles)
+        } else {
+            (1, (budget / per_tile).clamp(1, tiles))
+        };
+        let chunked = hc < heads || tc < tiles;
+        let mut h0 = 0;
+        while h0 < heads {
+            let hn = hc.min(heads - h0);
+            let mut t0 = 0;
+            while t0 < tiles {
+                let tn = tc.min(tiles - t0);
+                let p = [
+                    heads as u32,
+                    (heads / kv_heads) as u32,
+                    sq as u32,
+                    sk as u32,
+                    d as u32,
+                    (1.0 / (d as f32).sqrt()).to_bits(),
+                    causal as u32,
+                    h0 as u32,
+                    t0 as u32,
+                ];
+                self.dispatch(
+                    &pipe,
+                    &p,
+                    &[q, k, v, out],
+                    (tn as u32, hn as u32, 1),
+                    (threads, 1, 1),
+                );
+                if chunked {
+                    self.flush();
+                }
+                t0 += tn;
+            }
+            h0 += hn;
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1285,7 +1443,7 @@ impl Backend for Metal {
         );
         enc.end_encoding();
         cb.commit();
-        *self.inner.last.lock().unwrap() = Some(cb);
+        self.committed(cb, vec![format!("blit copy {len} words")]);
     }
 
     fn fill(&self, buf: &MBuf, off: usize, len: usize, value: f32) {

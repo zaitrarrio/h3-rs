@@ -57,7 +57,8 @@ enum BackendKind {
     Wgpu,
     Cuda,
     /// Native Apple Metal (macOS only; explicit selection only — Auto
-    /// never picks it until `h3 check --backend metal` passes on a Mac).
+    /// never picks it until `h3 check --backend metal` passes on Apple
+    /// Silicon hardware; so far only a virtual Mac).
     Metal,
 }
 
