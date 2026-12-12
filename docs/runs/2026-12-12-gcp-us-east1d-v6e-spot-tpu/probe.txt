@@ -1,0 +1,9 @@
+machine  ct6e-standard-1t-tpu
+commit   47e891c
+plugin   /opt/tpu/lib/python3.10/site-packages/libtpu/libtpu.so
+pjrt     0.75
+attr     xla_version=2
+attr     stablehlo_current_version=1,12,2
+attr     stablehlo_minimum_version=0,9,0
+client   tpu (1 addressable devices)
+memory   0.0 of 31.2 GiB in use on device 0

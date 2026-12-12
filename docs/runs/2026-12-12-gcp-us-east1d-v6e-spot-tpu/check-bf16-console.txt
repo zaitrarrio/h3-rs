@@ -1,0 +1,5 @@
+== bf16
+esrgan tiny x2 network                               rel 4.93e-3  ok
+all 205 checks pass (tolerance 3e-2)
+exit 0
+== bf16-sync

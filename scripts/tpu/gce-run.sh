@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
-# Create a Compute Engine TPU VM that checks the TPU backend by itself and
-# deletes itself (scripts/tpu/gce-startup.sh), then follow its serial console.
+# Create a TPU VM that checks the TPU backend by itself and deletes itself
+# (scripts/tpu/gce-startup.sh), then follow its output.
 #
 #   scripts/tpu/gce-run.sh ZONE [MACHINE_TYPE] [REF]
 #   scripts/tpu/gce-run.sh us-east5-a ct5p-hightpu-4t feat/tpu-backend
+#   scripts/tpu/gce-run.sh us-south1-a v6e-1 feat/tpu-backend
 #
-# MACHINE_TYPE: ct5p-hightpu-4t (4 × v5p, the default) or tpu7x-standard-4t
-# (4 × TPU7x / Ironwood). Needs gcloud signed in to a project with TPU quota
-# in ZONE.
+# MACHINE_TYPE is either a Compute Engine machine type, ct5p-hightpu-4t (4 ×
+# v5p, the default), ct5lp-hightpu-4t (4 × v5e) or tpu7x-standard-4t (4 ×
+# TPU7x / Ironwood), followed on the serial console; or a Cloud TPU API
+# accelerator type (v6e-1, v6e-4, v5litepod-4, v5p-8, …), a TPU VM node made
+# with `gcloud compute tpus tpu-vm create`, which has no serial console in
+# gcloud: its log goes to the results bucket every minute and is followed
+# there, so it needs a bucket. Some families are only offered one way in a
+# zone (us-south1: v6e through the TPU API only). Needs gcloud signed in to a
+# project with TPU quota in ZONE (the TPU API has its own quotas).
 #
 # The result files are kept by default: the VM uploads them as
 # gs://fastvideo/h3-rs/tpu-check/<run>.tgz. The bucket is created in the zone's
@@ -17,11 +24,21 @@
 # nothing (the serial console still carries every file).
 #
 # Other environment: H3_TPU_HOURS (default 4) for the hard stop, H3_TPU_IMAGE /
-# H3_TPU_IMAGE_PROJECT, H3_TPU_PROVISIONING (FLEX_START by default; STANDARD
-# for on-demand quota).
+# H3_TPU_IMAGE_PROJECT, H3_TPU_PROVISIONING (Compute Engine: FLEX_START by
+# default, STANDARD for on-demand quota; TPU API: SPOT by default, preemptible,
+# or STANDARD), H3_TPU_RUNTIME (TPU API software version; v2-alpha-tpuv6e,
+# v2-alpha-tpuv5-lite or v2-alpha-tpuv5 by family), H3_TPU_SERVICE_ACCOUNT (the
+# VM's identity; default h3-rs-tpu-check@PROJECT when it exists, else the
+# project's default compute account). The VM deletes itself and uploads with
+# that account, so it needs tpu.nodes.delete (roles/tpu.admin) or
+# compute.instances.delete on its project and object create / delete on the
+# bucket (roles/storage.objectUser): projects created without the default
+# account's Editor grant need it given.
 #
 # The VM bills from creation until it deletes itself: at the end of the check,
-# or at H3_TPU_HOURS whatever happened (max-run-duration + DELETE).
+# or at H3_TPU_HOURS whatever happened (Compute Engine: max-run-duration +
+# DELETE; TPU API: a timer armed on the VM itself that deletes the node). A
+# preempted spot node stops billing but stays listed: the follower deletes it.
 set -euo pipefail
 
 zone="${1:?usage: gce-run.sh ZONE [MACHINE_TYPE] [REF]}"
@@ -30,6 +47,7 @@ ref="${3:-$(git rev-parse --abbrev-ref HEAD)}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 name="h3-rs-tpu-check-$(date -u +%m%d-%H%M)"
 hours="${H3_TPU_HOURS:-4}"
+[[ "$hours" =~ ^[1-9][0-9]*$ ]] || { echo "H3_TPU_HOURS is a whole number of hours" >&2; exit 2; }
 project="$(gcloud config get-value project 2>/dev/null)"
 [[ -n "$project" && "$project" != "(unset)" ]] || { echo "no gcloud project: gcloud config set project PROJECT" >&2; exit 2; }
 
@@ -58,6 +76,69 @@ case "$gcs" in
 esac
 [[ -n "$gcs" ]] && echo "results will be uploaded under $gcs/"
 
+sa="${H3_TPU_SERVICE_ACCOUNT:-}"
+if [[ -z "$sa" ]] && gcloud iam service-accounts describe "h3-rs-tpu-check@$project.iam.gserviceaccount.com" >/dev/null 2>&1; then
+  sa="h3-rs-tpu-check@$project.iam.gserviceaccount.com"
+fi
+sa_flag=(); [[ -n "$sa" ]] && sa_flag=(--service-account="$sa") && echo "VM identity: $sa"
+# The VM clones anonymously: an SSH remote becomes its HTTPS form (public repo).
+repo="$(git -C "$root" remote get-url origin)"
+[[ "$repo" =~ ^git@([^:]+):(.+)$ ]] && repo="https://${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+meta="h3-repo=$repo,h3-ref=$ref,h3-gcs=$gcs,h3-hours=$hours"
+filter='H3-TPU|^(machine|commit|plugin|pjrt|attr|client|memory|==|all |exit |test result)|FAIL|rel [0-9.e+-]+ +FAIL'
+
+if [[ "$machine" =~ ^v[0-9] ]]; then
+  # A Cloud TPU API node: the VM deletes the node through the TPU API.
+  runtime="${H3_TPU_RUNTIME:-}"
+  if [[ -z "$runtime" ]]; then
+    case "$machine" in
+      v6e-*) runtime=v2-alpha-tpuv6e ;;
+      v5litepod-*) runtime=v2-alpha-tpuv5-lite ;;
+      v5p-*) runtime=v2-alpha-tpuv5 ;;
+      *) echo "no default runtime for $machine: set H3_TPU_RUNTIME" >&2; exit 2 ;;
+    esac
+  fi
+  case "${H3_TPU_PROVISIONING:-SPOT}" in
+    SPOT) prov=(--spot) ;;
+    STANDARD) prov=() ;;
+    *) echo "a TPU API node takes H3_TPU_PROVISIONING=SPOT or STANDARD" >&2; exit 2 ;;
+  esac
+  [[ -n "$gcs" ]] || { echo "a TPU API node is followed through its log in the bucket: H3_TPU_GCS cannot be none" >&2; exit 2; }
+  gcloud compute tpus tpu-vm create "$name" \
+    --zone="$zone" \
+    --accelerator-type="$machine" \
+    --version="$runtime" \
+    ${prov[@]+"${prov[@]}"} \
+    --scopes=https://www.googleapis.com/auth/cloud-platform ${sa_flag[@]+"${sa_flag[@]}"} \
+    --metadata="$meta,h3-tpu-node=$name,h3-zone=$zone,h3-project=$project" \
+    --metadata-from-file=startup-script="$root/scripts/tpu/gce-startup.sh"
+
+  echo "created TPU node $name in $zone ($machine, ${H3_TPU_PROVISIONING:-SPOT}, $runtime, ref $ref); it deletes itself when done or after ${hours} h"
+  echo "following $gcs/$name.log until H3-TPU-DONE (Ctrl-C stops following, not the VM)"
+  seen=0
+  while :; do
+    state="$(gcloud compute tpus tpu-vm describe "$name" --zone="$zone" --format='value(state)' 2>/dev/null)" || state=GONE
+    log="$(gcloud storage cat "$gcs/$name.log" 2>/dev/null || true)"
+    if (( ${#log} > seen )); then
+      printf '%s\n' "${log:seen}" | grep -E "$filter" || true
+      seen=${#log}
+    fi
+    if printf '%s' "$log" | grep -q 'H3-TPU-DONE'; then
+      echo "results: gcloud storage ls $gcs/"
+      break
+    fi
+    case "$state" in
+      GONE) echo "the node is gone"; break ;;
+      PREEMPTED|TERMINATED)
+        echo "the node was $state before it finished; deleting it"
+        gcloud compute tpus tpu-vm delete "$name" --zone="$zone" --quiet --async || true
+        break ;;
+    esac
+    sleep 60
+  done
+  exit 0
+fi
+
 gcloud compute instances create "$name" \
   --zone="$zone" \
   --machine-type="$machine" \
@@ -68,8 +149,8 @@ gcloud compute instances create "$name" \
   --max-run-duration="${hours}h" \
   --instance-termination-action=DELETE \
   --maintenance-policy=TERMINATE \
-  --scopes=cloud-platform \
-  --metadata="h3-repo=$(git -C "$root" remote get-url origin),h3-ref=$ref,h3-gcs=$gcs" \
+  --scopes=cloud-platform ${sa_flag[@]+"${sa_flag[@]}"} \
+  --metadata="$meta" \
   --metadata-from-file=startup-script="$root/scripts/tpu/gce-startup.sh"
 
 echo "created $name in $zone ($machine, ref $ref); it deletes itself when done or after ${hours} h"
@@ -79,7 +160,7 @@ while :; do
   out="$(gcloud compute instances get-serial-port-output "$name" --zone="$zone" --start="$start" 2>/dev/null)" || {
     echo "the VM is gone"; break; }
   if [[ -n "$out" ]]; then
-    printf '%s\n' "$out" | grep -E 'H3-TPU|^(machine|commit|plugin|pjrt|attr|client|memory|==|all |exit |test result)|FAIL|rel [0-9.e+-]+ +FAIL' || true
+    printf '%s\n' "$out" | grep -E "$filter" || true
     start=$((start + ${#out}))
     if printf '%s' "$out" | grep -q 'H3-TPU-DONE'; then
       [[ -n "$gcs" ]] && echo "results: gcloud storage ls $gcs/"

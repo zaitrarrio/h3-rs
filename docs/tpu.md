@@ -134,6 +134,15 @@ the PJRT call layer or the TPU compiler's own behaviour.
 
 ## State
 
+**On a TPU**, 2026-12-12 (`docs/runs/2026-12-12-gcp-us-east1d-v6e-spot-tpu`):
+one spot Cloud TPU API node `v6e-1` (Trillium, 31.2 GiB) in us-east1-d,
+`libtpu` from pip reporting PJRT C API **0.75** (StableHLO 1.12.2):
+`h3 check --backend tpu` **205 / 205 at 3e-2 in bf16**. The PJRT call layer
+(`Plugin_Initialize`, compile, execute, donation, events) has run on a TPU.
+The node was preempted during the next pass, so `H3_TPU_SYNC=1`,
+`H3_TPU_NO_DONATE=1`, `H3_TPU_ATTN_ROWS=5`, f32 and the torch parity test
+have not run on a TPU yet.
+
 Sandbox, 2026-12-12 (`docs/runs/2026-12-12-sandbox-xla-bridge-tpu`), through
 the bridge on XLA's CPU client (jax 0.12.1, StableHLO 1.25.3):
 
@@ -143,29 +152,44 @@ the bridge on XLA's CPU client (jax 0.12.1, StableHLO 1.25.3):
   without the gate) run on the device at 1–7e-7 in f32.
 - Torch parity (tiny DiT): 5.8e-7 / 2.6e-7 (video / audio) in f32, the CPU
   reference's own figure; 5.8e-3 / 5.1e-3 in bf16, CUDA's band.
-- `libtpu` 0.0.54 (the PyPI wheel) loads through `pjrt::Api::open` and
-  reports PJRT C API **0.119** with a 1144-byte table; the vendored header is
-  0.120, the safe direction. Off a TPU VM its `Plugin_Initialize` spends
-  minutes on the GCE metadata server and does not return, so nothing past
-  that call has executed against `libtpu`.
+- `libtpu` 0.0.54 (the PyPI wheel) reports PJRT C API **0.119** off a TPU VM
+  and its `Plugin_Initialize` does not return there.
+
+### Running the check on Google Cloud
+
+`scripts/tpu/gce-run.sh ZONE [TYPE] [REF]` creates a VM that builds h3,
+runs `scripts/tpu/check.sh` (every pass above, then the parity test) and
+deletes itself; `scripts/tpu/hunt.sh [ZONE:TYPE …]` tries zones in order
+until one has capacity (US v6e-1 first by default). TYPE is either
+
+- a **Compute Engine** machine type (`ct5p-hightpu-4t`, `ct5lp-hightpu-4t`,
+  `tpu7x-standard-4t`): `FLEX_START` by default, max-run-duration as the
+  hard stop, followed on the serial console; or
+- a **Cloud TPU API** accelerator type (`v6e-1`, `v5litepod-4`, `v5p-8`):
+  spot by default (`H3_TPU_PROVISIONING=STANDARD` for on-demand), the VM
+  arms its own delete timer (the API has no max-run-duration), deletes the
+  node through `tpu.googleapis.com`, and uploads its log to the bucket every
+  minute, which the launcher follows (gcloud has no serial console for it).
+  A preempted node is deleted by the follower.
+
+`H3_TPU_HOURS` (whole hours, default 4) is the hard stop; the check gets it
+less 10 minutes so the results upload first. Results go to
+`gs://fastvideo/h3-rs/tpu-check/`, or `gs://fastvideo-<project>/…` when that
+name is not the account's (`H3_TPU_GCS` names another place). The VM runs
+as `h3-rs-tpu-check@<project>` when that account exists
+(`H3_TPU_SERVICE_ACCOUNT`), and needs `roles/tpu.admin` (or
+`compute.instances.delete`) on the project and `roles/storage.objectUser`
+on the bucket: projects without the default account's Editor grant cannot
+otherwise delete or upload. By hand on a VM: `task tpu:check`. What the
+first runs taught about offers, quotas, capacity and the TPU API is in the
+run's README.
 
 Not done, in the order it should happen:
 
-1. **A TPU VM** (`ct5p-hightpu-4t`, 4 × v5p; or `tpu7x-standard-4t`, 4 ×
-   TPU7x / Ironwood, which exposes two devices per chip). Unattended:
-   `scripts/tpu/gce-run.sh ZONE [MACHINE_TYPE] [REF]` creates the VM with
-   `scripts/tpu/gce-startup.sh` as its startup script (toolchain, `pip
-   install libtpu`, build, `scripts/tpu/check.sh`), follows the serial
-   console, and the VM deletes itself (and at `H3_TPU_HOURS` regardless).
-   The result files are uploaded to `gs://fastvideo/h3-rs/tpu-check/` by
-   default (the bucket is created when missing; `H3_TPU_GCS` names another
-   place or `none`). By
-   hand on a VM: `task tpu:check`. Both scripts are **unrun**: no Google
-   Cloud credentials were available where they were written, and the image
-   family and flags follow Canonical's TPU launch note, not a tested
-   command. Expect first-contact fixes there and in `pjrt/mod.rs` (compile
-   options, donation, events): that layer has only been compiled, never run
-   past `Plugin_Initialize`.
+1. **The rest of `check.sh` on a TPU** (the switches, f32, torch parity),
+   on an on-demand node or a luckier spot one; then a 4-chip slice
+   (`ct5p-hightpu-4t` / `v6e-4`, or `tpu7x-standard-4t`, which exposes two
+   devices per chip) for `H3_TPU_DEVICE`.
 2. A real-weights clip (`h3-plug4` at 480p first, then `longlive-h3`, then
    FastH3 V2 with its VSA), with `--weights bf16`, `--encoder stream` or
    `--embeds`: the 35 B DiT is ~70 GB in bf16 on one device.

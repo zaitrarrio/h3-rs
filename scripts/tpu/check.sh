@@ -27,6 +27,10 @@ export H3_TPU_PLUGIN="$plugin"
 
 machine="$(curl -fs -H 'Metadata-Flavor: Google' \
   http://metadata.google.internal/computeMetadata/v1/instance/machine-type 2>/dev/null | sed 's|.*/||' || true)"
+# A Cloud TPU API node's machine type is its host's: name the accelerator.
+accel="$(curl -fs -H 'Metadata-Flavor: Google' \
+  http://metadata.google.internal/computeMetadata/v1/instance/attributes/accelerator-type 2>/dev/null || true)"
+[[ -n "$accel" ]] && machine="$accel"
 name="${1:-gce-${machine:-unknown}}"
 out="docs/runs/$(date -u +%F)-${name}-tpu-check"
 mkdir -p "$out"

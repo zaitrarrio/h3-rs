@@ -32,23 +32,36 @@ State and invariants only; the reasoning is in `docs/design.md`.
   shape with offsets as runtime scalars, buffers swapped functionally and
   donated when uniquely held. bf16 activations and weights by default on a
   `tpu` platform (`H3_TPU_PRECISION`), attention's dots in f32, attention
-  chunked over query rows (`H3_TPU_ATTN_MB`). **Never run on a TPU**: 205 /
-  205 checks (f32 at 2e-3, bf16 at 3e-2) and the torch DiT fixture (5.8e-7
+  chunked over query rows (`H3_TPU_ATTN_MB`). **On a TPU once**: a spot
+  `v6e-1` (Trillium) in us-east1-d, pip `libtpu` at PJRT 0.75, `h3 check
+  --backend tpu` 205 / 205 at 3e-2 in bf16, then preempted: the switches,
+  f32 and torch parity are unrun there
+  (`docs/runs/2026-12-12-gcp-us-east1d-v6e-spot-tpu`). Through the bridge:
+  205 / 205 checks (f32 at 2e-3, bf16 at 3e-2) and the torch DiT fixture (5.8e-7
   f32) on jaxlib's XLA CPU client through `scripts/tpu/xla_bridge.py`
   (`H3_TPU_BRIDGE`, CI job `tpu`, `task test:tpu`;
   `docs/runs/2026-12-12-sandbox-xla-bridge-tpu`); `libtpu` 0.0.54 opens and
   reports PJRT 0.119 but its `Plugin_Initialize` does not return off a TPU
-  VM, so `pjrt/mod.rs` past that call is compiled and unexecuted. Explicit
+  VM. Explicit
   only: Auto never picks it. VSA is masked dense attention: the coarse
   stage (tile means, per-region top-k with ties to the lower tile, pooled
   branch) and the masked fine stage both on the device, at a dense layer's
   cost. The 8-bit recipes (`attention_qk8`, VSA with `qk8` / `pv8`, the
   MXFP8 / NVFP4-W4A4 activation rounding of `linear`) run on the host
   reference (`Tpu::host_ops`, a warning per op): weights `bf16` there. One
-  device per process (`H3_TPU_DEVICE=n`, unrun). First contact on a TPU VM:
-  `scripts/tpu/gce-run.sh ZONE [MACHINE] [REF]` (self-deleting VM, results
-  on the serial console; unrun) or `scripts/tpu/check.sh` on the VM
-  (`task tpu:check`).
+  device per process (`H3_TPU_DEVICE=n`, unrun). On Google Cloud:
+  `scripts/tpu/gce-run.sh ZONE TYPE [REF]` (a self-deleting VM; TYPE a
+  Compute Engine machine type, `ct5p-hightpu-4t`, or a TPU API accelerator
+  type, `v6e-1`, spot) and `scripts/tpu/hunt.sh` (zones in order until one
+  has capacity), or `scripts/tpu/check.sh` on a VM (`task tpu:check`).
+  Project `fast-video-517513`: the two front doors have separate offers
+  and quotas (us-south1 has v6e only through the TPU API; v5p / TPU7x
+  quota 0, v6e / v5e 16 chips per zone); its default compute account has
+  no roles, so VMs run as `h3-rs-tpu-check@` (TPU admin, object user on
+  `gs://fastvideo-fast-video-517513`, where results go); the TPU API needs
+  the full scope URL, has no max-run-duration (the VM arms its own delete)
+  and no serial console (the log streams to the bucket); the VM clones over
+  HTTPS. Spot v6e that day: only us-east1-d had capacity.
 - No speed claim without a measurement on named hardware (card, driver,
   power limit) recorded under `docs/runs/`. 1344×768×124, VSA 0.8, per
   block / per real FastH3-V2 forward: RTX A6000 470 ms / 25.1 s (int8), L40S

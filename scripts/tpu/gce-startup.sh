@@ -7,7 +7,12 @@
 # deletes the VM. Nobody has to log in.
 #
 # Instance metadata: h3-repo (git URL), h3-ref (branch / tag / commit),
-# h3-gcs (gs://bucket/prefix, optional), h3-keep (1 = do not delete the VM).
+# h3-gcs (gs://bucket/prefix, optional), h3-keep (1 = do not delete the VM),
+# h3-hours (the hard stop; the check gets it less 10 minutes). A Cloud TPU API
+# node also carries h3-tpu-node / h3-zone / h3-project: it deletes the node
+# through the TPU API (Compute Engine cannot delete it), arms its own hard stop
+# (the TPU API has no max-run-duration), and uploads its log to
+# <h3-gcs>/<node>.log every minute (gcloud has no serial console for it).
 set -uo pipefail
 exec > >(tee -a /var/log/h3-tpu.log /dev/ttyS0) 2>&1
 
@@ -16,15 +21,46 @@ repo="$(md instance/attributes/h3-repo)"; repo="${repo:-https://github.com/zaitr
 ref="$(md instance/attributes/h3-ref)"; ref="${ref:-main}"
 gcs="$(md instance/attributes/h3-gcs)"
 keep="$(md instance/attributes/h3-keep)"
+hours="$(md instance/attributes/h3-hours)"; hours="${hours:-4}"
+node="$(md instance/attributes/h3-tpu-node)"
 name="$(md instance/name)"; zone="$(md instance/zone | sed 's|.*/||')"; project="$(md project/project-id)"
+if [[ -n "$node" ]]; then
+  name="$node"
+  z="$(md instance/attributes/h3-zone)"; zone="${z:-$zone}"
+  p="$(md instance/attributes/h3-project)"; project="${p:-$project}"
+fi
+
+token() { md instance/service-accounts/default/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' 2>/dev/null; }
+gcs_put() { # gcs_put FILE OBJECT-NAME [CONTENT-TYPE]
+  local b="${gcs#gs://}" bucket prefix
+  bucket="${b%%/*}"; prefix="${b#*/}"; [[ "$prefix" == "$b" ]] && prefix=""
+  curl -fs -X POST -H "Authorization: Bearer $(token)" -H "Content-Type: ${3:-text/plain}" \
+    --data-binary @"$1" \
+    "https://storage.googleapis.com/upload/storage/v1/b/$bucket/o?uploadType=media&name=${prefix:+$prefix/}$2" >/dev/null
+}
+delete_url="https://compute.googleapis.com/compute/v1/projects/$project/zones/$zone/instances/$name"
+[[ -n "$node" ]] && delete_url="https://tpu.googleapis.com/v2/projects/$project/locations/$zone/nodes/$node"
+
+if [[ -n "$node" && "$keep" != "1" ]]; then
+  # The hard stop, on the VM itself so that nothing outside has to stay up.
+  cat > /usr/local/bin/h3-delete-self <<EOF
+#!/usr/bin/env bash
+t="\$(curl -fs -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
+curl -fs -X DELETE -H "Authorization: Bearer \$t" "$delete_url" >/dev/null || shutdown -h now
+EOF
+  chmod +x /usr/local/bin/h3-delete-self
+  nohup setsid bash -c "sleep $((hours * 3600)); /usr/local/bin/h3-delete-self" >/dev/null 2>&1 &
+fi
+if [[ -n "$node" && -n "$gcs" ]]; then
+  nohup setsid bash -c "while sleep 60; do $(declare -f md token gcs_put); gcs=$gcs; gcs_put /var/log/h3-tpu.log $name.log; done" >/dev/null 2>&1 &
+fi
 
 finish() {
   echo "H3-TPU-DONE status=$1"
+  [[ -n "$node" && -n "$gcs" ]] && { sleep 1; gcs_put /var/log/h3-tpu.log "$name.log" || true; }
   if [[ "$keep" != "1" ]]; then
-    # The max-run-duration set at creation is the backstop if this fails.
-    token="$(md instance/service-accounts/default/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' 2>/dev/null)"
-    curl -fs -X DELETE -H "Authorization: Bearer $token" \
-      "https://compute.googleapis.com/compute/v1/projects/$project/zones/$zone/instances/$name" >/dev/null \
+    # The hard stop armed at creation (or above) is the backstop if this fails.
+    curl -fs -X DELETE -H "Authorization: Bearer $(token)" "$delete_url" >/dev/null \
       || shutdown -h now
   fi
   exit 0
@@ -43,9 +79,9 @@ echo "plugin $plugin"
 
 git clone --depth 1 --branch "$ref" "$repo" /opt/h3-rs 2>/dev/null \
   || { git clone "$repo" /opt/h3-rs && git -C /opt/h3-rs checkout "$ref"; } || finish clone-failed
-cd /opt/h3-rs
+cd /opt/h3-rs || finish clone-failed
 status=ok
-timeout 3h bash scripts/tpu/check.sh "$name" || status="check-exit-$?"
+timeout "$((hours * 60 - 10))m" bash scripts/tpu/check.sh "$name" || status="check-exit-$?"
 
 out="$(ls -d docs/runs/*-tpu-check 2>/dev/null | tail -n 1)"
 if [[ -n "$out" ]]; then
@@ -56,11 +92,7 @@ if [[ -n "$out" ]]; then
   done
   if [[ -n "$gcs" ]]; then
     tar -C "$(dirname "$out")" -czf /tmp/h3-tpu.tgz "$(basename "$out")"
-    token="$(md instance/service-accounts/default/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
-    b="${gcs#gs://}"; bucket="${b%%/*}"; prefix="${b#*/}"; [[ "$prefix" == "$b" ]] && prefix=""
-    curl -fs -X POST -H "Authorization: Bearer $token" -H 'Content-Type: application/gzip' \
-      --data-binary @/tmp/h3-tpu.tgz \
-      "https://storage.googleapis.com/upload/storage/v1/b/$bucket/o?uploadType=media&name=${prefix:+$prefix/}$(basename "$out").tgz" >/dev/null \
+    gcs_put /tmp/h3-tpu.tgz "$(basename "$out").tgz" application/gzip \
       && echo "H3-TPU-UPLOADED $gcs/$(basename "$out").tgz" || echo "H3-TPU-UPLOAD-FAILED $gcs (the VM's service account needs storage.objects.create on the bucket)"
   fi
 fi
