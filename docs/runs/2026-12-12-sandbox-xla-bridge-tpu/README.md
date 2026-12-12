@@ -25,9 +25,10 @@ H3_TPU_NO_DONATE=1 ./target/release/h3 check --backend tpu      # check-f32-no-d
 `cargo test -p h3-tpu --release --test parity` (the PyTorch tiny-DiT
 fixture): video 5.77e-7, audio 2.59e-7 in f32; 5.78e-3 / 5.10e-3 in bf16.
 
-Host-reference ops used by the checker's 8-bit and VSA cases: `vsa_attention`,
-`attention_qk8` (both forms), `linear` with MXFP8 / NVFP4-W4A4 weights
-(`docs/tpu.md`).
+Host-reference ops used by the checker's 8-bit cases: `attention_qk8` (both
+forms), `vsa_attention` with `qk8` / `pv8`, `linear` with MXFP8 / NVFP4-W4A4
+weights (`docs/tpu.md`). The plain VSA cases run on the device (masked dense
+attention): 1–7e-7 in f32.
 
 `libtpu` 0.0.54 from PyPI: `cargo run -p h3-tpu --example probe -- libtpu.so`
 prints `pjrt 0.119` and then stays in `PJRT_Plugin_Initialize`, which retries

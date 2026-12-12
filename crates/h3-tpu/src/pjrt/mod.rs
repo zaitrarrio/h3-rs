@@ -16,6 +16,9 @@ use sys::*;
 /// Serialized `xla.CompileOptionsProto { executable_build_options {
 /// num_replicas: 1, num_partitions: 1 } }` (fields 3 → 4, 5).
 const COMPILE_OPTIONS: [u8; 6] = [0x1a, 0x04, 0x20, 0x01, 0x28, 0x01];
+/// The same with `compile_portable_executable: true` (field 4): the device is
+/// chosen at execution, which is how a device other than the first is used.
+const COMPILE_OPTIONS_PORTABLE: [u8; 8] = [0x1a, 0x04, 0x20, 0x01, 0x28, 0x01, 0x20, 0x01];
 
 macro_rules! args {
     ($t:ident { $($f:ident : $v:expr),* $(,)? }) => {{
@@ -185,11 +188,14 @@ pub struct Client {
     pub api: Rc<Api>,
     client: *mut PJRT_Client,
     devices: Vec<*mut PJRT_Device>,
+    /// The addressable device buffers live on and programs run on.
+    device: usize,
     pub platform: String,
 }
 
 impl Client {
-    pub fn new(api: Rc<Api>) -> Result<Rc<Client>, String> {
+    /// A client on addressable device `device` (0 is the plugin's default).
+    pub fn new(api: Rc<Api>, device: usize) -> Result<Rc<Client>, String> {
         let mut a = args!(PJRT_Client_Create_Args {});
         api.check(unsafe { api.t().PJRT_Client_Create.ok_or("no Client_Create")?(&mut a) })
             .map_err(|e| format!("PJRT client ({}): {e}", api.path))?;
@@ -216,19 +222,28 @@ impl Client {
         let devices =
             unsafe { std::slice::from_raw_parts(d.addressable_devices, d.num_addressable_devices) }
                 .to_vec();
-        if devices.is_empty() {
-            return Err(format!("{}: no addressable {platform} device", api.path));
+        if device >= devices.len() {
+            return Err(format!(
+                "{}: device {device} asked for, {} addressable {platform} device(s)",
+                api.path,
+                devices.len()
+            ));
         }
         Ok(Rc::new(Client {
             api,
             client,
             devices,
+            device,
             platform,
         }))
     }
 
     pub fn num_devices(&self) -> usize {
         self.devices.len()
+    }
+
+    pub fn device(&self) -> usize {
+        self.device
     }
 
     /// Compile a StableHLO module (text or bytecode) for one device.
@@ -240,11 +255,16 @@ impl Client {
             format: format.as_ptr() as *const _,
             format_size: format.len(),
         });
+        let options: &[u8] = if self.device == 0 {
+            &COMPILE_OPTIONS
+        } else {
+            &COMPILE_OPTIONS_PORTABLE
+        };
         let mut a = args!(PJRT_Client_Compile_Args {
             client: self.client,
             program: &program,
-            compile_options: COMPILE_OPTIONS.as_ptr() as *const _,
-            compile_options_size: COMPILE_OPTIONS.len(),
+            compile_options: options.as_ptr() as *const _,
+            compile_options_size: options.len(),
         });
         self.api.check(unsafe {
             self.api
@@ -274,7 +294,7 @@ impl Client {
             num_dims: dims.len(),
             host_buffer_semantics:
                 PJRT_HostBufferSemantics_PJRT_HostBufferSemantics_kImmutableOnlyDuringCall,
-            device: self.devices[0],
+            device: self.devices[self.device],
         });
         self.api.check(unsafe {
             self.api
@@ -290,10 +310,10 @@ impl Client {
         Ok(buf)
     }
 
-    /// `(bytes in use, bytes limit)` of device 0 where the plugin reports them.
+    /// `(bytes in use, bytes limit)` of the client's device where the plugin reports them.
     pub fn memory(&self) -> Option<(usize, usize)> {
         let mut a = args!(PJRT_Device_MemoryStats_Args {
-            device: self.devices[0]
+            device: self.devices[self.device]
         });
         let f = self.api.t().PJRT_Device_MemoryStats?;
         self.api.check(unsafe { f(&mut a) }).ok()?;

@@ -3,7 +3,7 @@ h3-tpu: `linear (NVFP4 W4A4 activation rounding)` is not lowered to StableHLO ye
 h3-tpu: `linear (MXFP8 activation rounding)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
 h3-tpu: `attention_qk8 (INT8 Q·Kᵀ rounding)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
 h3-tpu: `attention_qk8 (FP8 P·V)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
-h3-tpu: `vsa_attention` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
+h3-tpu: `vsa_attention (8-bit recipes)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
 box_rows gather head-major, 2x2 boxes 2x3x5 of 4x9x11, width 5 rel 2.35e-3  ok
 box_rows scatter head-major, 2x2 boxes 2x3x5 of 4x9x11, width 5 rel 2.03e-3  ok
 box_rows scatter token-major, 2x2 boxes 2x3x5 of 4x9x11, width 5 rel 2.04e-3  ok

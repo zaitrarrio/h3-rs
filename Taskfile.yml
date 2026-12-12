@@ -74,6 +74,11 @@ tasks:
     cmds:
       - bash scripts/tpu/check.sh {{.CLI_ARGS}}
 
+  tpu:gce:
+    desc: Create a self-deleting TPU VM that runs the check (ZONE [MACHINE_TYPE] [REF]); bills until it is gone
+    cmds:
+      - bash scripts/tpu/gce-run.sh {{.CLI_ARGS}}
+
   test:parity:
     desc: DiT, VAE, and Qwen3-VL parity against the committed fixtures
     cmds:

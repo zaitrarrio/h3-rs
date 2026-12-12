@@ -594,6 +594,29 @@ impl F {
         )
     }
 
+    /// The `k` largest values along the last axis, descending (`chlo.top_k`;
+    /// the indices result is dropped).
+    pub fn top_k_values(&mut self, v: &V, k: usize) -> V {
+        let mut dims = v.dims.clone();
+        *dims.last_mut().expect("top_k of a scalar") = k;
+        self.next += 1;
+        let n = self.next;
+        writeln!(
+            self.body,
+            "    %{n}:2 = \"chlo.top_k\"({}) {{k = {k} : i64}} : ({}) -> ({}, {})",
+            v.id,
+            v.ty(),
+            ty(&dims, v.el),
+            ty(&dims, El::I32)
+        )
+        .unwrap();
+        V {
+            id: format!("%{n}#0"),
+            dims,
+            el: v.el,
+        }
+    }
+
     /// `v` indexed along `axis` by a 1-D i32 tensor (`index_select`).
     pub fn take(&mut self, v: &V, axis: usize, idx: &V) -> V {
         assert_eq!(idx.rank(), 1);

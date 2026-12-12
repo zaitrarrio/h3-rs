@@ -33,7 +33,7 @@ fn main() {
     for a in api.attributes() {
         println!("attr     {a}");
     }
-    match Client::new(api) {
+    match Client::new(api, 0) {
         Ok(c) => {
             println!(
                 "client   {} ({} addressable devices)",

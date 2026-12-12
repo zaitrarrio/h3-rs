@@ -73,21 +73,28 @@ Considered and not taken:
   plugin's message and the program key. `H3_TPU_SYNC=1` awaits every execute.
 - **Explicit only.** `--backend auto` never picks `tpu`.
 
-### Not lowered yet (run on the host reference)
+- **VSA is masked dense attention.** The coarse stage runs on the device
+  (tile means as one product with a `[tiles, seq]` assignment matrix, pooled
+  scores, per-region top-k with ties to the lower tile via the k-th score and
+  a prefix count of its equals, the gated pooled branch) and writes a 0 / 1
+  `keep [heads, tiles, tiles]`; the fine stage is the chunked dense attention
+  with every key outside the kept tiles masked to −∞. A TPU has no
+  gather-driven kernel to win with, so a VSA layer costs what a dense layer
+  costs and gives the sparse model's own result (the distilled FastH3
+  checkpoints were trained with it).
 
-These run on downloaded copies through `h3-cpu`: correct, and far too slow
-at real sizes. `h3 check` prints which ones a run used; `Tpu::host_ops`
-lists them.
+### On the host reference
 
-| op | what runs where | consequence |
+The 8-bit recipes exist for GPU tensor cores and have no matrix-unit form
+reachable through StableHLO; they load and run for compatibility, on
+downloaded copies through `h3-cpu`: correct, and far too slow at real sizes.
+`h3 check` prints which ones a run used; `Tpu::host_ops` lists them.
+
+| op | what runs where | use instead |
 |---|---|---|
-| `vsa_attention` | whole op on the host | VSA variants (FastH3 V1 / V2 / Omni / Trim) need `--attn dense` on a TPU |
-| `attention_qk8` (`--qk8`) | INT8 rounding of Q, K on the host, attention on the device | compatibility only: a TPU gains nothing from the INT8 recipe |
-| `attention_qk8` with `pv8` | whole op on the host | same |
-| `linear` with an MXFP8 / NVFP4-W4A4 weight | activation rounding on the host, GEMM on the device | use `--weights bf16` |
-
-The dense variants (`h3-base`, `h3-plug4` / `draft`, `h3-turbo*`,
-`longlive-h3`, `pika-*`) use none of them.
+| `attention_qk8` (`--qk8`) | INT8 rounding of Q, K on the host, attention on the device | plain attention |
+| `attention_qk8` with `pv8`, `vsa_attention` with `qk8` / `pv8` | whole op on the host | plain attention / VSA |
+| `linear` with an MXFP8 / NVFP4-W4A4 weight | activation rounding on the host, GEMM on the device | `--weights bf16` |
 
 ### Switches
 
@@ -96,6 +103,7 @@ The dense variants (`h3-base`, `h3-plug4` / `draft`, `h3-turbo*`,
 | `H3_TPU_PLUGIN` (or `TPU_LIBRARY_PATH`) | the PJRT plugin; default `libtpu.so`, `/lib/libtpu.so`, `/usr/lib/libtpu.so` |
 | `H3_TPU_BRIDGE` | run the programs on jaxlib's XLA CPU client instead (below) |
 | `H3_TPU_PRECISION` | `bf16` / `f32` |
+| `H3_TPU_DEVICE=n` | the addressable device to use (default 0); programs are then compiled portable and the device named per execution |
 | `H3_TPU_ATTN_MB`, `H3_TPU_ATTN_ROWS` | attention chunk budget / forced rows |
 | `H3_TPU_NO_DONATE=1` | never donate buffers (every in-place write copies) |
 | `H3_TPU_SYNC=1` | await every execution |
@@ -131,7 +139,8 @@ the bridge on XLA's CPU client (jax 0.12.1, StableHLO 1.25.3):
 
 - `h3 check --backend tpu`: **205 / 205** at 2e-3 with f32 activations
   (plain, `H3_TPU_ATTN_ROWS=5`, `H3_TPU_NO_DONATE=1`), **205 / 205** at 3e-2
-  with bf16 activations.
+  with bf16 activations. The VSA cases (sparse and dense plans, with and
+  without the gate) run on the device at 1–7e-7 in f32.
 - Torch parity (tiny DiT): 5.8e-7 / 2.6e-7 (video / audio) in f32, the CPU
   reference's own figure; 5.8e-3 / 5.1e-3 in bf16, CUDA's band.
 - `libtpu` 0.0.54 (the PyPI wheel) loads through `pjrt::Api::open` and
@@ -143,20 +152,26 @@ the bridge on XLA's CPU client (jax 0.12.1, StableHLO 1.25.3):
 Not done, in the order it should happen:
 
 1. **A TPU VM** (`ct5p-hightpu-4t`, 4 × v5p; or `tpu7x-standard-4t`, 4 ×
-   TPU7x / Ironwood, which exposes two devices per chip):
-   `scripts/tpu/check.sh` runs the probe, `h3 check --backend tpu` plain and
-   under each switch, and writes `docs/runs/<date>-…`. Expect first-contact
-   fixes in `pjrt/mod.rs` (compile options, donation, events): that layer has
-   only been compiled, never run past `Plugin_Initialize`.
-2. A real-weights clip (`h3-plug4` at 480p first, then `longlive-h3`), with
-   `--weights bf16`, `--encoder stream` or `--embeds`: the 35 B DiT is ~70 GB
-   in bf16 on one device.
+   TPU7x / Ironwood, which exposes two devices per chip). Unattended:
+   `scripts/tpu/gce-run.sh ZONE [MACHINE_TYPE] [REF]` creates the VM with
+   `scripts/tpu/gce-startup.sh` as its startup script (toolchain, `pip
+   install libtpu`, build, `scripts/tpu/check.sh`), follows the serial
+   console, and the VM deletes itself (and at `H3_TPU_HOURS` regardless). By
+   hand on a VM: `task tpu:check`. Both scripts are **unrun**: no Google
+   Cloud credentials were available where they were written, and the image
+   family and flags follow Canonical's TPU launch note, not a tested
+   command. Expect first-contact fixes there and in `pjrt/mod.rs` (compile
+   options, donation, events): that layer has only been compiled, never run
+   past `Plugin_Initialize`.
+2. A real-weights clip (`h3-plug4` at 480p first, then `longlive-h3`, then
+   FastH3 V2 with its VSA), with `--weights bf16`, `--encoder stream` or
+   `--embeds`: the 35 B DiT is ~70 GB in bf16 on one device.
 3. Measure before optimizing. No speed number exists for this backend.
    Likely first items: compile time per program (cache serialized
    executables on disk), the per-op dispatch cost, bf16 attention dots,
-   `box_rows` index tables at 2K.
-4. Multiple devices. The backend uses device 0 only; a 4-chip VM leaves the
-   rest idle. Placing the text encoder and VAEs on other devices comes
-   before sharding the DiT.
-5. Lower `vsa_attention` (dense plans first: dense attention plus the gated
-   pooled branch).
+   `box_rows` index tables at 2K, the VSA mask gathers.
+4. More than one device. `H3_TPU_DEVICE=n` picks the device a process uses
+   (unrun: portable compilation + `execute_device`), so an encoder process
+   and a DiT process can sit on different chips; one process spanning
+   devices (encoder and VAEs beside the DiT, then a sharded DiT) is not
+   built.

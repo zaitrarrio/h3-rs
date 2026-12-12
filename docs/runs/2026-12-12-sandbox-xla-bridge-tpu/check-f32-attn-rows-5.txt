@@ -3,7 +3,7 @@ h3-tpu: `linear (NVFP4 W4A4 activation rounding)` is not lowered to StableHLO ye
 h3-tpu: `linear (MXFP8 activation rounding)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
 h3-tpu: `attention_qk8 (INT8 Q·Kᵀ rounding)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
 h3-tpu: `attention_qk8 (FP8 P·V)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
-h3-tpu: `vsa_attention` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
+h3-tpu: `vsa_attention (8-bit recipes)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
 box_rows gather head-major, 2x2 boxes 2x3x5 of 4x9x11, width 5 rel 0.00e0  ok
 box_rows scatter head-major, 2x2 boxes 2x3x5 of 4x9x11, width 5 rel 0.00e0  ok
 box_rows scatter token-major, 2x2 boxes 2x3x5 of 4x9x11, width 5 rel 0.00e0  ok
@@ -88,36 +88,36 @@ attention qk8+pv8 h2 kv2 130x65 d64 causal=false     rel 0.00e0  ok
 attention h2 kv1 33x33 d128 causal=true              rel 2.25e-7  ok
 attention qk8 h2 kv1 33x33 d128 causal=true          rel 1.50e-7  ok
 attention qk8+pv8 h2 kv1 33x65 d128 causal=true      rel 0.00e0  ok
-vsa tile64 d32 gate                                  rel 0.00e0  ok
-vsa tile64 d32 no-gate                               rel 0.00e0  ok
+vsa tile64 d32 gate                                  rel 3.69e-7  ok
+vsa tile64 d32 no-gate                               rel 3.71e-7  ok
 vsa tile64 d32 qk8 gate                              rel 0.00e0  ok
 vsa tile64 d32 qk8 no-gate                           rel 0.00e0  ok
 vsa tile64 d32 qk8+pv8 gate                          rel 0.00e0  ok
 vsa tile64 d32 qk8+pv8 no-gate                       rel 0.00e0  ok
-vsa tile64 d32 dense-plan gate                       rel 0.00e0  ok
-vsa tile64 d32 dense-plan no-gate                    rel 0.00e0  ok
+vsa tile64 d32 dense-plan gate                       rel 4.49e-7  ok
+vsa tile64 d32 dense-plan no-gate                    rel 5.08e-7  ok
 vsa tile64 d32 dense-plan qk8 gate                   rel 0.00e0  ok
 vsa tile64 d32 dense-plan qk8+pv8 gate               rel 0.00e0  ok
 vsa tile64 d32 dense-plan qk8+pv8 no-gate            rel 0.00e0  ok
-vsa tile128 d64 gate                                 rel 0.00e0  ok
-vsa tile128 d64 no-gate                              rel 0.00e0  ok
+vsa tile128 d64 gate                                 rel 2.22e-7  ok
+vsa tile128 d64 no-gate                              rel 4.82e-7  ok
 vsa tile128 d64 qk8 gate                             rel 0.00e0  ok
 vsa tile128 d64 qk8 no-gate                          rel 0.00e0  ok
 vsa tile128 d64 qk8+pv8 gate                         rel 0.00e0  ok
 vsa tile128 d64 qk8+pv8 no-gate                      rel 0.00e0  ok
-vsa tile128 d64 dense-plan gate                      rel 0.00e0  ok
-vsa tile128 d64 dense-plan no-gate                   rel 0.00e0  ok
+vsa tile128 d64 dense-plan gate                      rel 1.39e-7  ok
+vsa tile128 d64 dense-plan no-gate                   rel 6.07e-7  ok
 vsa tile128 d64 dense-plan qk8 gate                  rel 0.00e0  ok
 vsa tile128 d64 dense-plan qk8+pv8 gate              rel 0.00e0  ok
 vsa tile128 d64 dense-plan qk8+pv8 no-gate           rel 0.00e0  ok
-vsa tile64 d128 gate                                 rel 0.00e0  ok
-vsa tile64 d128 no-gate                              rel 0.00e0  ok
+vsa tile64 d128 gate                                 rel 4.83e-7  ok
+vsa tile64 d128 no-gate                              rel 5.99e-7  ok
 vsa tile64 d128 qk8 gate                             rel 0.00e0  ok
 vsa tile64 d128 qk8 no-gate                          rel 0.00e0  ok
 vsa tile64 d128 qk8+pv8 gate                         rel 0.00e0  ok
 vsa tile64 d128 qk8+pv8 no-gate                      rel 0.00e0  ok
-vsa tile64 d128 dense-plan gate                      rel 0.00e0  ok
-vsa tile64 d128 dense-plan no-gate                   rel 0.00e0  ok
+vsa tile64 d128 dense-plan gate                      rel 4.10e-7  ok
+vsa tile64 d128 dense-plan no-gate                   rel 7.47e-7  ok
 vsa tile64 d128 dense-plan qk8 gate                  rel 0.00e0  ok
 vsa tile64 d128 dense-plan qk8+pv8 gate              rel 0.00e0  ok
 vsa tile64 d128 dense-plan qk8+pv8 no-gate           rel 0.00e0  ok

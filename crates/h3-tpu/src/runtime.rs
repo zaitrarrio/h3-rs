@@ -54,8 +54,9 @@ impl Runtime {
             Runtime::Pjrt(c) => {
                 let (major, minor) = c.api.version();
                 format!(
-                    "{} ×{} (PJRT {major}.{minor}, {})",
+                    "{} device {} of {} (PJRT {major}.{minor}, {})",
                     c.platform,
+                    c.device(),
                     c.num_devices(),
                     c.api.path
                 )

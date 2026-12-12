@@ -39,11 +39,16 @@ State and invariants only; the reasoning is in `docs/design.md`.
   `docs/runs/2026-12-12-sandbox-xla-bridge-tpu`); `libtpu` 0.0.54 opens and
   reports PJRT 0.119 but its `Plugin_Initialize` does not return off a TPU
   VM, so `pjrt/mod.rs` past that call is compiled and unexecuted. Explicit
-  only: Auto never picks it. `vsa_attention`, `attention_qk8` (INT8
-  rounding; FP8 P·V whole) and the MXFP8 / NVFP4-W4A4 activation rounding of
-  `linear` run on the host reference (`Tpu::host_ops`, a warning per op):
-  VSA variants need `--attn dense` there, weights `bf16`. Device 0 only.
-  First contact on a TPU VM is `scripts/tpu/check.sh` (`task tpu:check`).
+  only: Auto never picks it. VSA is masked dense attention: the coarse
+  stage (tile means, per-region top-k with ties to the lower tile, pooled
+  branch) and the masked fine stage both on the device, at a dense layer's
+  cost. The 8-bit recipes (`attention_qk8`, VSA with `qk8` / `pv8`, the
+  MXFP8 / NVFP4-W4A4 activation rounding of `linear`) run on the host
+  reference (`Tpu::host_ops`, a warning per op): weights `bf16` there. One
+  device per process (`H3_TPU_DEVICE=n`, unrun). First contact on a TPU VM:
+  `scripts/tpu/gce-run.sh ZONE [MACHINE] [REF]` (self-deleting VM, results
+  on the serial console; unrun) or `scripts/tpu/check.sh` on the VM
+  (`task tpu:check`).
 - No speed claim without a measurement on named hardware (card, driver,
   power limit) recorded under `docs/runs/`. 1344×768×124, VSA 0.8, per
   block / per real FastH3-V2 forward: RTX A6000 470 ms / 25.1 s (int8), L40S

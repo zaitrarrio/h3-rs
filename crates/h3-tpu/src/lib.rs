@@ -73,6 +73,21 @@ pub struct TpuWeight {
     round: Round,
 }
 
+/// Device state of [`Backend::vsa_attention`] for one layout.
+pub struct TpuVsa {
+    spec: VsaSpec,
+    /// `[tiles, seq]`: `1 / size(tile)` where the token is in the tile, so a
+    /// tile mean is one matrix product.
+    assign: TpuBuf,
+    /// Tile of each token.
+    tile_of: TpuBuf,
+    /// Scratch of the coarse stage: `keep [heads, tiles, tiles]` (0 / 1) and
+    /// `pooled [heads, tiles, d]`.
+    scratch: (TpuBuf, TpuBuf),
+    /// Whether the layout is lowered (the 8-bit recipes are not).
+    native: bool,
+}
+
 struct Program {
     exe: Exe,
     donor: Vec<bool>,
@@ -474,7 +489,13 @@ impl Tpu {
             let api = api.ok_or(format!(
                 "no PJRT plugin: {err} (set H3_TPU_PLUGIN to libtpu.so, or H3_TPU_BRIDGE to run on jaxlib)"
             ))?;
-            Runtime::Pjrt(pjrt::Client::new(api)?)
+            let device = match std::env::var("H3_TPU_DEVICE") {
+                Ok(v) => v
+                    .parse::<usize>()
+                    .map_err(|_| format!("H3_TPU_DEVICE={v}: an addressable device index"))?,
+                Err(_) => 0,
+            };
+            Runtime::Pjrt(pjrt::Client::new(api, device)?)
         };
         let act = match std::env::var("H3_TPU_PRECISION").as_deref() {
             Ok("f32") => El::F32,
@@ -874,7 +895,7 @@ impl Tpu {
 
 impl Backend for Tpu {
     type Buf = TpuBuf;
-    type Vsa = VsaSpec;
+    type Vsa = TpuVsa;
     type Weight = TpuWeight;
 
     fn name(&self) -> String {
@@ -1482,26 +1503,229 @@ impl Backend for Tpu {
         self.attention(&q8, &k8, v, heads, kv_heads, sq, sk, d, causal, out);
     }
 
-    fn vsa_prepare(&self, spec: &VsaSpec) -> VsaSpec {
-        spec.clone()
+    fn vsa_prepare(&self, spec: &VsaSpec) -> TpuVsa {
+        let plan = &spec.plan;
+        let (seq, nb, te) = (plan.seq, plan.num_tiles(), plan.tile_elems);
+        let mut assign = vec![0f32; nb * seq];
+        let mut tile_of = vec![u32::MAX; seq];
+        for t in 0..nb {
+            let w = 1.0 / plan.block_sizes[t] as f32;
+            for s in 0..plan.block_sizes[t] as usize {
+                let tok = plan.slot_src[t * te + s] as usize;
+                assign[t * seq + tok] = w;
+                tile_of[tok] = t as u32;
+            }
+        }
+        // The lowering walks the key tiles as prefix, then the regions in
+        // order; every token must sit in exactly one tile.
+        let mut at = plan.num_prefix_tiles;
+        let contiguous = plan.regions.iter().all(|r| {
+            let ok = r.start == at && r.topk > 0;
+            at = r.end;
+            ok
+        }) && at == nb;
+        let covered = tile_of.iter().all(|&t| t != u32::MAX);
+        let native = !spec.qk8 && !spec.pv8 && contiguous && covered;
+        if !covered {
+            tile_of
+                .iter_mut()
+                .for_each(|t| *t = (*t).min(nb as u32 - 1));
+        }
+        TpuVsa {
+            spec: spec.clone(),
+            assign: self.upload_table(&assign),
+            tile_of: self.upload_u32(&tile_of),
+            scratch: (
+                self.upload_table(&vec![0.0; spec.heads * nb * nb]),
+                self.upload_table(&vec![0.0; spec.heads * nb * spec.head_dim]),
+            ),
+            native,
+        }
     }
 
+    /// Video sparse attention as **masked dense attention**: the coarse stage
+    /// (tile means, scores, per-region top-k with ties to the lower tile, the
+    /// pooled branch) decides which key tiles each query tile reads, and the
+    /// fine stage is dense attention with every other key masked out. A TPU
+    /// has no gather-driven kernel to win with, so this costs what dense
+    /// attention costs and gives the sparse model's own result.
     fn vsa_attention(
         &self,
         q: &TpuBuf,
         k: &TpuBuf,
         v: &TpuBuf,
         gate: Option<&TpuBuf>,
-        spec: &VsaSpec,
+        vsa: &TpuVsa,
         out: &TpuBuf,
     ) {
-        self.host_op("vsa_attention");
-        let (cq, ck, cv) = (self.to_cpu(q), self.to_cpu(k), self.to_cpu(v));
-        let cg = gate.map(|g| self.to_cpu(g));
-        let co = self.to_cpu(out);
-        self.cpu
-            .vsa_attention(&cq, &ck, &cv, cg.as_ref(), spec, &co);
-        self.store(out, &self.cpu.download(&co));
+        let spec = &vsa.spec;
+        if !vsa.native {
+            self.host_op("vsa_attention (8-bit recipes)");
+            let (cq, ck, cv) = (self.to_cpu(q), self.to_cpu(k), self.to_cpu(v));
+            let cg = gate.map(|g| self.to_cpu(g));
+            let co = self.to_cpu(out);
+            self.cpu
+                .vsa_attention(&cq, &ck, &cv, cg.as_ref(), spec, &co);
+            return self.store(out, &self.cpu.download(&co));
+        }
+        let plan = &spec.plan;
+        let (heads, d, seq, nb) = (spec.heads, spec.head_dim, plan.seq, plan.num_tiles());
+        let prefix = plan.num_prefix_tiles;
+        let (keep, pooled) = (&vsa.scratch.0, &vsa.scratch.1);
+        let scale = spec.scale;
+        // ---- coarse stage --------------------------------------------------
+        let regions = plan.regions.clone();
+        self.run(
+            &format!(
+                "vsa_coarse|{heads}|{d}|{seq}|{nb}|{prefix}|{regions:?}|{}",
+                gate.is_some()
+            ),
+            &[
+                In::B(q),
+                In::B(k),
+                In::B(v),
+                In::B(&vsa.assign),
+                In::B(keep),
+                In::B(pooled),
+            ],
+            &[],
+            &[scale],
+            &[4, 5],
+            |c| {
+                let a = c.read(3, Off::Zero, nb * seq, &[nb, seq]);
+                let mean = |c: &mut Ctx, arg: usize| {
+                    let x = c.read(arg, Off::Zero, heads * seq * d, &[heads, seq, d]);
+                    let m = c.f.dot(&x, &a, &[], &[(1, 1)]);
+                    c.f.transpose(&m, &[0, 2, 1])
+                };
+                let (qc, kc, vc) = (mean(c, 0), mean(c, 1), mean(c, 2));
+                let s = c.f.dot(&qc, &kc, &[(0, 0)], &[(2, 2)]);
+                let sc = c.flt(0);
+                let s = c.f.mul(&s, &sc);
+                // The pooled branch reads every tile.
+                let m = c.f.reduce_max(&s, &[2]);
+                let m = c.f.keep(&m, &s, &[2]);
+                let e = c.f.sub(&s, &m);
+                let e = c.f.un("exponential", &e);
+                let z = c.f.sum(&e, &[2]);
+                let z = c.f.keep(&z, &e, &[2]);
+                let p = c.f.div(&e, &z);
+                let pv = c.f.dot(&p, &vc, &[(0, 0)], &[(2, 1)]);
+                // Which key tiles each query tile keeps, as 0 / 1.
+                let one = c.f.cf(1.0, &[]);
+                let zero = c.f.cf(0.0, &[]);
+                let mut parts = Vec::new();
+                if prefix > 0 {
+                    parts.push(c.f.bc(&one, &[heads, nb, prefix]));
+                }
+                for r in &regions {
+                    let len = r.num_tiles();
+                    if r.is_dense() {
+                        parts.push(c.f.bc(&one, &[heads, nb, len]));
+                        continue;
+                    }
+                    // Top-k with ties to the lower tile: everything above the
+                    // k-th score, then the first of its equals to fill k.
+                    let sr = c.f.slice_axis(&s, 2, r.start, r.end);
+                    let top = c.f.top_k_values(&sr, r.topk);
+                    let thr = c.f.slice_axis(&top, 2, r.topk - 1, r.topk);
+                    let thr = c.f.broadcast(&thr, &[heads, nb, len], &[0, 1, 2]);
+                    let gt = c.f.cmp(&sr, &thr, "GT");
+                    let eq = c.f.cmp(&sr, &thr, "EQ");
+                    let ones = c.f.bc(&one, &[heads, nb, len]);
+                    let gtf = c.f.select(&gt, &ones, &zero);
+                    let eqf = c.f.select(&eq, &ones, &zero);
+                    let above = c.f.sum(&gtf, &[2]);
+                    let above = c.f.reshape(&above, &[heads, nb, 1]);
+                    let kf = c.f.cf(r.topk as f32, &[]);
+                    let need = c.f.sub(&kf, &above);
+                    let need = c.f.broadcast(&need, &[heads, nb, len], &[0, 1, 2]);
+                    let (row, col) = (c.f.iota(&[len, len], 0), c.f.iota(&[len, len], 1));
+                    let tri = c.f.cmp(&row, &col, "LE");
+                    let tri_one = c.f.bc(&one, &[len, len]);
+                    let tri = c.f.select(&tri, &tri_one, &zero);
+                    let cum = c.f.dot(&eqf, &tri, &[], &[(2, 0)]);
+                    let fits = c.f.cmp(&cum, &need, "LE");
+                    let tie = c.f.bin("and", &eq, &fits);
+                    let kept = c.f.bin("or", &gt, &tie);
+                    parts.push(c.f.select(&kept, &ones, &zero));
+                }
+                let refs: Vec<&V> = parts.iter().collect();
+                let mut keepv = c.f.concat(&refs, 2);
+                if prefix > 0 {
+                    // Prefix query tiles read everything.
+                    let qt = c.f.iota(&[heads, nb, nb], 1);
+                    let p = c.f.ci(prefix as i32, &[]);
+                    let dense = c.f.cmp(&qt, &p, "LT");
+                    let ones = c.f.bc(&one, &[heads, nb, nb]);
+                    keepv = c.f.select(&dense, &ones, &keepv);
+                }
+                vec![c.write(4, Off::Zero, &keepv), c.write(5, Off::Zero, &pv)]
+            },
+        );
+        // ---- fine stage: masked dense attention over query chunks ------------
+        let per_row = heads * seq * 4 * 3;
+        let chunk = self
+            .attn_rows
+            .unwrap_or(self.attn_bytes / per_row.max(1))
+            .clamp(1, seq.max(1));
+        let mut r0 = 0;
+        while r0 < seq {
+            let n = chunk.min(seq - r0);
+            let mut a = Args::default();
+            let (qi, ki, vi) = (a.b(q), a.b(k), a.b(v));
+            let (keepi, ti, pi) = (a.b(keep), a.b(&vsa.tile_of), a.b(pooled));
+            let gi = a.opt(gate);
+            let oi = a.b(out);
+            self.run(
+                &format!("vsa_fine|{heads}|{d}|{seq}|{nb}|{n}|{}", gi.is_some()),
+                &a.ins,
+                &[r0 as i32, (r0 * heads * d) as i32],
+                &[scale],
+                &[oi],
+                |c| {
+                    let zero = c.f.ci(0, &[]);
+                    let r = c.int(0);
+                    let q3 = c.raw(qi, Off::Zero, heads * seq * d, &[heads, seq, d]);
+                    let qc = c.f.dyn_slice(&q3, &[&zero, &r, &zero], &[heads, n, d]);
+                    let qc = c.f.convert(&qc, El::F32);
+                    let k3 = c.read(ki, Off::Zero, heads * seq * d, &[heads, seq, d]);
+                    let v3 = c.read(vi, Off::Zero, heads * seq * d, &[heads, seq, d]);
+                    let s = c.f.dot(&qc, &k3, &[(0, 0)], &[(2, 2)]);
+                    let sc = c.flt(0);
+                    let s = c.f.mul(&s, &sc);
+                    let keep3 = c.read(keepi, Off::Zero, heads * nb * nb, &[heads, nb, nb]);
+                    let tq = c.raw(ti, Off::Int(0), n, &[n]);
+                    let tk = c.raw(ti, Off::Zero, seq, &[seq]);
+                    let rows = c.f.take(&keep3, 1, &tq);
+                    let vis = c.f.take(&rows, 2, &tk);
+                    let half = c.f.cf(0.5, &[]);
+                    let vis = c.f.cmp(&vis, &half, "GT");
+                    let ninf = c.f.cf(f32::NEG_INFINITY, &[]);
+                    let s = c.f.select(&vis, &s, &ninf);
+                    let m = c.f.reduce_max(&s, &[2]);
+                    let m = c.f.keep(&m, &s, &[2]);
+                    let e = c.f.sub(&s, &m);
+                    let e = c.f.un("exponential", &e);
+                    let z = c.f.sum(&e, &[2]);
+                    let z = c.f.keep(&z, &e, &[2]);
+                    let p = c.f.div(&e, &z);
+                    let mut o = c.f.dot(&p, &v3, &[(0, 0)], &[(2, 1)]);
+                    if let Some(g) = gi {
+                        let pooled3 = c.read(pi, Off::Zero, heads * nb * d, &[heads, nb, d]);
+                        let pr = c.f.take(&pooled3, 1, &tq);
+                        let g3 = c.raw(g, Off::Zero, heads * seq * d, &[heads, seq, d]);
+                        let g3 = c.f.dyn_slice(&g3, &[&zero, &r, &zero], &[heads, n, d]);
+                        let g3 = c.f.convert(&g3, El::F32);
+                        let add = c.f.mul(&pr, &g3);
+                        o = c.f.add(&o, &add);
+                    }
+                    let o = c.f.transpose(&o, &[1, 0, 2]);
+                    vec![c.write(oi, Off::Int(1), &o)]
+                },
+            );
+            r0 += n;
+        }
     }
 
     fn patchify(
