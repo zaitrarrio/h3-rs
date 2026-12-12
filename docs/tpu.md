@@ -1,0 +1,162 @@
+# Google TPU backend (`h3-tpu`)
+
+`--backend tpu`: every `h3_core::Backend` op lowered to StableHLO and run
+through the PJRT C API of the device's plugin (`libtpu.so`). The CPU backend
+remains the reference; this backend is trusted on a TPU only after
+`h3 check --backend tpu` passes there. **It has not run on a TPU yet**
+(see *State*).
+
+```bash
+cargo build --release --features tpu
+H3_TPU_PLUGIN=/lib/libtpu.so ./target/release/h3 check --backend tpu   # a TPU VM
+```
+
+## Decision
+
+A TPU has no kernel-level programming model. There is no driver API to load
+code through, as `cudarc` does for CUDA; the only way onto the chip is XLA,
+and XLA's stable front door is PJRT: a C API (`GetPjrtApi`) that takes a
+StableHLO module, compiles it, and executes it on device buffers. `libtpu.so`
+is closed, but it is exactly such a plugin, the same one JAX and PyTorch/XLA
+load.
+
+So the backend is two things written in Rust, with no Python anywhere in the
+serving path:
+
+- `hlo.rs`, a StableHLO **text** emitter in MLIR's generic operation form
+  (PJRT's `"mlir"` program format takes text or bytecode);
+- `pjrt/`, a client for the C API (`sys.rs` is bindgen output of
+  `pjrt_c_api.h`, vendored so the build needs no libclang).
+
+Considered and not taken:
+
+| option | why not |
+|---|---|
+| Export the model once from JAX / PyTorch-XLA, ship the artifact | A second implementation of H3 to keep in step with `h3-model` (variants, LoRA branches, chunked sampler, streaming), and Python in the build. The torch reference is kept as an *oracle* instead (below). |
+| Bind XLA's C++ builder (`xla-rs`) | Links a multi-GB XLA build into the binary and still needs `libtpu` behind it. PJRT is the boundary Google keeps stable. |
+| One fused program per forward | The right end state for speed, but it bypasses the op vocabulary and therefore `h3 check`. The per-op lowering is the conformance oracle a fused path will be checked against. |
+
+## Design
+
+- **One program per op and shape.** `Tpu::run` builds the StableHLO for an op
+  the first time a shape is seen, compiles it, and caches the executable by a
+  key of the op's static parameters and argument types. Row and element
+  offsets are **runtime scalars** (`dynamic_slice` / `dynamic_update_slice`
+  starts read from a small i32 vector), so one program serves every offset;
+  scalar vectors are cached on the device by value.
+- **Buffers are flat device tensors** (`tensor<N×el>`), reshaped inside each
+  program. PJRT buffers are immutable: an op that writes "in place" takes the
+  old buffer and returns the new one, and the handle inside `TpuBuf` is
+  swapped. The output argument is marked `jax.buffer_donor`, and the buffer
+  is donated when the call holds its only handle and it is bound to one
+  argument, so XLA updates in place instead of copying
+  (`H3_TPU_NO_DONATE=1` compares). `Clone` on a `TpuBuf` shares it, as on the
+  other backends.
+- **Precision.** `H3_TPU_PRECISION=bf16|f32`; bf16 by default on a `tpu`
+  platform, f32 elsewhere. In bf16 mode activations and weights are stored
+  bf16 and the GEMMs / convolutions run on bf16 operands (the matrix unit's
+  native type); norms, activations, modulation and the attention softmax
+  compute in f32 and round on store. Attention's Q·Kᵀ and P·V run in f32: a
+  bf16 *result* would round the logits to ~3 digits. Tables (RoPE,
+  modulation) stay f32; u32 side tables are i32 tensors.
+  `weight_bf16` uploads a streamed block's bytes as they are.
+- **Attention is chunked over query rows** so one program's logits stay under
+  `H3_TPU_ATTN_MB` (4096): `[heads, chunk, keys]` f32 for a 38k-token clip
+  does not fit whole. `H3_TPU_ATTN_ROWS=n` forces a chunk (the conformance
+  pass that exercises the row offsets and the causal mask's absolute rows).
+- **Quantized weights** (int8, int4, NVFP4, MXFP8) are dequantized at load
+  into the activation type: a TPU's matrix unit has no integer or
+  block-scaled form reachable through StableHLO today. `--weights bf16` is
+  the recipe; the others load for compatibility and save nothing.
+- **Execution is asynchronous** (no completion event per execute); a failed
+  execution surfaces at the next download or `sync`, and panics with the
+  plugin's message and the program key. `H3_TPU_SYNC=1` awaits every execute.
+- **Explicit only.** `--backend auto` never picks `tpu`.
+
+### Not lowered yet (run on the host reference)
+
+These run on downloaded copies through `h3-cpu`: correct, and far too slow
+at real sizes. `h3 check` prints which ones a run used; `Tpu::host_ops`
+lists them.
+
+| op | what runs where | consequence |
+|---|---|---|
+| `vsa_attention` | whole op on the host | VSA variants (FastH3 V1 / V2 / Omni / Trim) need `--attn dense` on a TPU |
+| `attention_qk8` (`--qk8`) | INT8 rounding of Q, K on the host, attention on the device | compatibility only: a TPU gains nothing from the INT8 recipe |
+| `attention_qk8` with `pv8` | whole op on the host | same |
+| `linear` with an MXFP8 / NVFP4-W4A4 weight | activation rounding on the host, GEMM on the device | use `--weights bf16` |
+
+The dense variants (`h3-base`, `h3-plug4` / `draft`, `h3-turbo*`,
+`longlive-h3`, `pika-*`) use none of them.
+
+### Switches
+
+| variable | effect |
+|---|---|
+| `H3_TPU_PLUGIN` (or `TPU_LIBRARY_PATH`) | the PJRT plugin; default `libtpu.so`, `/lib/libtpu.so`, `/usr/lib/libtpu.so` |
+| `H3_TPU_BRIDGE` | run the programs on jaxlib's XLA CPU client instead (below) |
+| `H3_TPU_PRECISION` | `bf16` / `f32` |
+| `H3_TPU_ATTN_MB`, `H3_TPU_ATTN_ROWS` | attention chunk budget / forced rows |
+| `H3_TPU_NO_DONATE=1` | never donate buffers (every in-place write copies) |
+| `H3_TPU_SYNC=1` | await every execution |
+| `H3_TPU_TRACE=1` | print each program as it is compiled |
+| `H3_TPU_DUMP=dir` | write each program as a `.mlir` file |
+
+## The two oracles
+
+1. **The CPU backend**: `h3 check --backend tpu`, 205 checks (every op, the
+   tiny DiT / VAEs / upscalers, streamed == resident exactly, the chunked
+   sampler).
+2. **PyTorch**: `crates/h3-tpu/tests/parity.rs` runs the committed tiny-DiT
+   fixture (FastVideo's own forward, `scripts/reference/make_fixtures.py`)
+   through this backend.
+
+Where there is no plugin, both run through **the bridge**:
+`scripts/tpu/xla_bridge.py` executes the *same StableHLO text* on jaxlib's
+XLA CPU client in a child process (`pip install jax`, tested with 0.12.1):
+
+```bash
+H3_TPU_BRIDGE="python3 scripts/tpu/xla_bridge.py" cargo test -p h3-tpu --release
+task test:tpu
+```
+
+The bridge is a test double for the device, never a serving path. It covers
+the emitter, the buffer model, donation and the offsets; it does not cover
+the PJRT call layer or the TPU compiler's own behaviour.
+
+## State
+
+Sandbox, 2026-12-12 (`docs/runs/2026-12-12-sandbox-xla-bridge-tpu`), through
+the bridge on XLA's CPU client (jax 0.12.1, StableHLO 1.25.3):
+
+- `h3 check --backend tpu`: **205 / 205** at 2e-3 with f32 activations
+  (plain, `H3_TPU_ATTN_ROWS=5`, `H3_TPU_NO_DONATE=1`), **205 / 205** at 3e-2
+  with bf16 activations.
+- Torch parity (tiny DiT): 5.8e-7 / 2.6e-7 (video / audio) in f32, the CPU
+  reference's own figure; 5.8e-3 / 5.1e-3 in bf16, CUDA's band.
+- `libtpu` 0.0.54 (the PyPI wheel) loads through `pjrt::Api::open` and
+  reports PJRT C API **0.119** with a 1144-byte table; the vendored header is
+  0.120, the safe direction. Off a TPU VM its `Plugin_Initialize` spends
+  minutes on the GCE metadata server and does not return, so nothing past
+  that call has executed against `libtpu`.
+
+Not done, in the order it should happen:
+
+1. **A TPU VM** (`ct5p-hightpu-4t`, 4 × v5p; or `tpu7x-standard-4t`, 4 ×
+   TPU7x / Ironwood, which exposes two devices per chip):
+   `scripts/tpu/check.sh` runs the probe, `h3 check --backend tpu` plain and
+   under each switch, and writes `docs/runs/<date>-…`. Expect first-contact
+   fixes in `pjrt/mod.rs` (compile options, donation, events): that layer has
+   only been compiled, never run past `Plugin_Initialize`.
+2. A real-weights clip (`h3-plug4` at 480p first, then `longlive-h3`), with
+   `--weights bf16`, `--encoder stream` or `--embeds`: the 35 B DiT is ~70 GB
+   in bf16 on one device.
+3. Measure before optimizing. No speed number exists for this backend.
+   Likely first items: compile time per program (cache serialized
+   executables on disk), the per-op dispatch cost, bf16 attention dots,
+   `box_rows` index tables at 2K.
+4. Multiple devices. The backend uses device 0 only; a 4-chip VM leaves the
+   rest idle. Placing the text encoder and VAEs on other devices comes
+   before sharding the DiT.
+5. Lower `vsa_attention` (dense plans first: dense attention plus the gated
+   pooled branch).

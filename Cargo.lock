@@ -787,6 +787,7 @@ dependencies = [
  "h3-metal",
  "h3-model",
  "h3-text",
+ "h3-tpu",
  "h3-wgpu",
  "image",
  "safetensors",
@@ -864,6 +865,18 @@ dependencies = [
  "rayon",
  "safetensors",
  "tokenizers",
+]
+
+[[package]]
+name = "h3-tpu"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "h3-core",
+ "h3-cpu",
+ "h3-model",
+ "half",
+ "libloading 0.8.9",
 ]
 
 [[package]]

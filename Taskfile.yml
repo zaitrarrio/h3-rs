@@ -34,6 +34,11 @@ tasks:
     cmds:
       - cargo check -p h3-cli --no-default-features --features cuda --locked
 
+  check:tpu:
+    desc: cargo check the TPU build of the h3 binary
+    cmds:
+      - cargo check -p h3-cli --no-default-features --features tpu --locked
+
   build:
     desc: Release build, WebGPU and CPU
     cmds:
@@ -59,6 +64,16 @@ tasks:
     cmds:
       - bash scripts/dev/test-cuda.sh {{.CLI_ARGS}}
 
+  test:tpu:
+    desc: TPU backend conformance on jaxlib's XLA CPU client (pip install jax), f32 then bf16
+    cmds:
+      - bash scripts/dev/test-tpu.sh {{.CLI_ARGS}}
+
+  tpu:check:
+    desc: On a TPU VM, probe libtpu and run h3 check --backend tpu into docs/runs/
+    cmds:
+      - bash scripts/tpu/check.sh {{.CLI_ARGS}}
+
   test:parity:
     desc: DiT, VAE, and Qwen3-VL parity against the committed fixtures
     cmds:
@@ -82,9 +97,10 @@ tasks:
       - python3 web/build.py
 
   verify:
-    desc: CI's check, CUDA-feature check, workspace tests, and the site build
+    desc: CI's check, CUDA- and TPU-feature checks, workspace tests, and the site build
     cmds:
       - task: check
       - task: check:cuda
+      - task: check:tpu
       - task: test
       - task: site

@@ -1,0 +1,16 @@
+[package]
+name = "h3-tpu"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bytemuck = "1.25.2"
+h3-core = { version = "0.1.0", path = "../h3-core" }
+# The CPU reference runs the few ops that are not lowered to StableHLO yet
+# (`Tpu::host_ops`), on downloaded copies.
+h3-cpu = { version = "0.1.0", path = "../h3-cpu" }
+half = "2.7.1"
+libloading = "0.8"
+
+[dev-dependencies]
+h3-model = { path = "../h3-model" }

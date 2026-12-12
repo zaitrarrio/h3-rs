@@ -2,9 +2,10 @@
 
 State and invariants only; the reasoning is in `docs/design.md`.
 
-- One op vocabulary (`h3_core::Backend`), four implementations. A new op
-  means: CPU reference, WGSL kernel, CUDA kernel, MSL kernel, and a case in
-  `h3-model/src/check.rs`, all in the same change.
+- One op vocabulary (`h3_core::Backend`), five implementations. A new op
+  means: CPU reference, WGSL kernel, CUDA kernel, MSL kernel, StableHLO
+  lowering (`h3-tpu`), and a case in `h3-model/src/check.rs`, all in the
+  same change.
 - The CPU backend is ground truth. GPU code is trusted only after
   `h3 check --backend <b>` passes on that hardware. Both pass on an RTX
   A6000 (driver 570.195.03): CUDA 90/90 at 3e-2, WebGPU 90/90 at 1e-2
@@ -23,6 +24,26 @@ State and invariants only; the reasoning is in `docs/design.md`.
   chunks under the GPU watchdog (`H3_METAL_ATTN_WORK`, `H3_METAL_BATCH`,
   `H3_METAL_ATTN_V1=1`). Not yet on Apple Silicon hardware
   (`docs/nomac-test.md`): Auto never picks Metal; it is explicit-only.
+- Google TPU (`crates/h3-tpu`, `--backend tpu`, `--features tpu`,
+  `docs/tpu.md`): a TPU is programmed only through XLA, so the backend is a
+  StableHLO text emitter (`hlo.rs`, generic op form) plus a PJRT C API client
+  (`pjrt/`, `sys.rs` is vendored bindgen output of `pjrt_c_api.h` 0.120;
+  the header must be at least the plugin's version), one program per op and
+  shape with offsets as runtime scalars, buffers swapped functionally and
+  donated when uniquely held. bf16 activations and weights by default on a
+  `tpu` platform (`H3_TPU_PRECISION`), attention's dots in f32, attention
+  chunked over query rows (`H3_TPU_ATTN_MB`). **Never run on a TPU**: 205 /
+  205 checks (f32 at 2e-3, bf16 at 3e-2) and the torch DiT fixture (5.8e-7
+  f32) on jaxlib's XLA CPU client through `scripts/tpu/xla_bridge.py`
+  (`H3_TPU_BRIDGE`, CI job `tpu`, `task test:tpu`;
+  `docs/runs/2026-12-12-sandbox-xla-bridge-tpu`); `libtpu` 0.0.54 opens and
+  reports PJRT 0.119 but its `Plugin_Initialize` does not return off a TPU
+  VM, so `pjrt/mod.rs` past that call is compiled and unexecuted. Explicit
+  only: Auto never picks it. `vsa_attention`, `attention_qk8` (INT8
+  rounding; FP8 P·V whole) and the MXFP8 / NVFP4-W4A4 activation rounding of
+  `linear` run on the host reference (`Tpu::host_ops`, a warning per op):
+  VSA variants need `--attn dense` there, weights `bf16`. Device 0 only.
+  First contact on a TPU VM is `scripts/tpu/check.sh` (`task tpu:check`).
 - No speed claim without a measurement on named hardware (card, driver,
   power limit) recorded under `docs/runs/`. 1344×768×124, VSA 0.8, per
   block / per real FastH3-V2 forward: RTX A6000 470 ms / 25.1 s (int8), L40S

@@ -42,7 +42,7 @@ mod worker;
 #[command(
     name = "h3",
     version,
-    about = "MiniMax H3 video + audio generation on CPU, WebGPU, CUDA or Metal"
+    about = "MiniMax H3 video + audio generation on CPU, WebGPU, CUDA, Metal or Google TPU"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -60,6 +60,9 @@ enum BackendKind {
     /// never picks it until `h3 check --backend metal` passes on Apple
     /// Silicon hardware; so far only a virtual Mac).
     Metal,
+    /// Google TPU through the PJRT plugin (`libtpu.so`; `H3_TPU_PLUGIN`).
+    /// Explicit selection only: Auto never picks it.
+    Tpu,
 }
 
 #[derive(Clone, Copy, ValueEnum, PartialEq)]
@@ -612,6 +615,17 @@ macro_rules! with_backend {
                 #[cfg(not(feature = "metal"))]
                 {
                     bail!("built without Metal: cargo build --release --features metal (macOS only)")
+                }
+            }
+            BackendKind::Tpu => {
+                #[cfg(feature = "tpu")]
+                {
+                    let $be = h3_tpu::Tpu::new().map_err(|e| anyhow!("{e}"))?;
+                    $body
+                }
+                #[cfg(not(feature = "tpu"))]
+                {
+                    bail!("built without the TPU backend: cargo build --release --features tpu")
                 }
             }
         }
@@ -1358,6 +1372,10 @@ fn check<B: Backend>(
         BackendKind::Cuda => 3e-2,
         BackendKind::Wgpu => 1e-2,
         BackendKind::Metal => 1e-2,
+        // A TPU's default is bf16 activations (CUDA's band); the f32 mode
+        // (`H3_TPU_PRECISION=f32`, the jaxlib bridge) is held to the
+        // reference's own tolerance.
+        BackendKind::Tpu if be.name().contains("bf16") => 3e-2,
         _ => 2e-3,
     };
     let res = if ops_only {
