@@ -61,7 +61,7 @@ if [[ -n "$out" ]]; then
     curl -fs -X POST -H "Authorization: Bearer $token" -H 'Content-Type: application/gzip' \
       --data-binary @/tmp/h3-tpu.tgz \
       "https://storage.googleapis.com/upload/storage/v1/b/$bucket/o?uploadType=media&name=${prefix:+$prefix/}$(basename "$out").tgz" >/dev/null \
-      && echo "uploaded to $gcs" || echo "upload to $gcs failed"
+      && echo "H3-TPU-UPLOADED $gcs/$(basename "$out").tgz" || echo "H3-TPU-UPLOAD-FAILED $gcs (the VM's service account needs storage.objects.create on the bucket)"
   fi
 fi
 finish "$status"

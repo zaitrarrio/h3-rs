@@ -156,7 +156,10 @@ Not done, in the order it should happen:
    `scripts/tpu/gce-run.sh ZONE [MACHINE_TYPE] [REF]` creates the VM with
    `scripts/tpu/gce-startup.sh` as its startup script (toolchain, `pip
    install libtpu`, build, `scripts/tpu/check.sh`), follows the serial
-   console, and the VM deletes itself (and at `H3_TPU_HOURS` regardless). By
+   console, and the VM deletes itself (and at `H3_TPU_HOURS` regardless).
+   The result files are uploaded to `gs://fastvideo/h3-rs/tpu-check/` by
+   default (the bucket is created when missing; `H3_TPU_GCS` names another
+   place or `none`). By
    hand on a VM: `task tpu:check`. Both scripts are **unrun**: no Google
    Cloud credentials were available where they were written, and the image
    family and flags follow Canonical's TPU launch note, not a tested
