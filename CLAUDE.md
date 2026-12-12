@@ -32,11 +32,19 @@ State and invariants only; the reasoning is in `docs/design.md`.
   shape with offsets as runtime scalars, buffers swapped functionally and
   donated when uniquely held. bf16 activations and weights by default on a
   `tpu` platform (`H3_TPU_PRECISION`), attention's dots in f32, attention
-  chunked over query rows (`H3_TPU_ATTN_MB`). **On a TPU once**: a spot
-  `v6e-1` (Trillium) in us-east1-d, pip `libtpu` at PJRT 0.75, `h3 check
-  --backend tpu` 205 / 205 at 3e-2 in bf16, then preempted: the switches,
-  f32 and torch parity are unrun there
-  (`docs/runs/2026-12-12-gcp-us-east1d-v6e-spot-tpu`). Through the bridge:
+  chunked over query rows (`H3_TPU_ATTN_MB`). **On a TPU**: an on-demand
+  `v5litepod-1` (v5e) in us-south1-a, pip `libtpu` at PJRT 0.75: `h3 check
+  --backend tpu` 205 / 205 in every `check.sh` pass (bf16 at 3e-2, plain /
+  `H3_TPU_SYNC` / `H3_TPU_NO_DONATE` / `H3_TPU_ATTN_ROWS=5`; f32 at 2e-3,
+  worst 4.5e-5) and torch parity in bf16 (5.1e-3 / 5.8e-3)
+  (`docs/runs/2026-12-12-gcp-tpu-v5e-ondemand-highest`); a spot `v6e-1`
+  (Trillium) passed bf16 205 / 205 before preemption
+  (`…-gcp-us-east1d-v6e-spot-tpu`). f32 products carry `precision_config =
+  HIGHEST` (`hlo.rs`, `precision`): a TPU's default multiplies f32 in one
+  bf16 pass, which failed 74 f32 checks at 2–9e-3
+  (`…-gcp-tpu-v5e-ondemand`) and the bridge's CPU client never shows. Not
+  yet run on a TPU: f32 parity, v6e / v5p beyond bf16, more than one
+  device, real weights, any speed number. Through the bridge:
   205 / 205 checks (f32 at 2e-3, bf16 at 3e-2) and the torch DiT fixture (5.8e-7
   f32) on jaxlib's XLA CPU client through `scripts/tpu/xla_bridge.py`
   (`H3_TPU_BRIDGE`, CI job `tpu`, `task test:tpu`;
@@ -61,7 +69,9 @@ State and invariants only; the reasoning is in `docs/design.md`.
   `gs://fastvideo-fast-video-517513`, where results go); the TPU API needs
   the full scope URL, has no max-run-duration (the VM arms its own delete)
   and no serial console (the log streams to the bucket); the VM clones over
-  HTTPS. Spot v6e that day: only us-east1-d had capacity.
+  HTTPS. Capacity on 2026-12-12: spot v6e only in us-east1-d; on-demand
+  v6e nowhere in the US (no capacity, quota 0, or "no permission" in
+  us-east1-d / us-central1-b); on-demand v5e in us-south1-a.
 - No speed claim without a measurement on named hardware (card, driver,
   power limit) recorded under `docs/runs/`. 1344×768×124, VSA 0.8, per
   block / per real FastH3-V2 forward: RTX A6000 470 ms / 25.1 s (int8), L40S

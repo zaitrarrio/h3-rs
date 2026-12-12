@@ -134,14 +134,27 @@ the PJRT call layer or the TPU compiler's own behaviour.
 
 ## State
 
-**On a TPU**, 2026-12-12 (`docs/runs/2026-12-12-gcp-us-east1d-v6e-spot-tpu`):
-one spot Cloud TPU API node `v6e-1` (Trillium, 31.2 GiB) in us-east1-d,
-`libtpu` from pip reporting PJRT C API **0.75** (StableHLO 1.12.2):
-`h3 check --backend tpu` **205 / 205 at 3e-2 in bf16**. The PJRT call layer
-(`Plugin_Initialize`, compile, execute, donation, events) has run on a TPU.
-The node was preempted during the next pass, so `H3_TPU_SYNC=1`,
-`H3_TPU_NO_DONATE=1`, `H3_TPU_ATTN_ROWS=5`, f32 and the torch parity test
-have not run on a TPU yet.
+**On a TPU**, 2026-12-12, `libtpu` from pip reporting PJRT C API **0.75**
+(StableHLO 1.12.2):
+
+- On-demand `v5litepod-1` (v5e, 15.7 GiB) in us-south1-a, commit `bcdd413`
+  (`docs/runs/2026-12-12-gcp-tpu-v5e-ondemand-highest`): **every pass of
+  `check.sh` 205 / 205**: bf16 at 3e-2 plain, `H3_TPU_SYNC=1`,
+  `H3_TPU_NO_DONATE=1`, `H3_TPU_ATTN_ROWS=5` (worst 1.5e-2, a qk8 VSA
+  case); f32 at 2e-3 (worst 4.5e-5; tiny DiT 2.7e-7). Torch parity with
+  bf16 activations: video 5.1e-3, audio 5.8e-3.
+- f32 products need `precision_config = HIGHEST` (`hlo.rs`, `precision`):
+  a TPU's default precision multiplies f32 `dot_general` / `convolution`
+  operands in one bf16 pass, so without it 74 f32 checks (every
+  product-based case) sat at 2–9e-3 (`…-gcp-tpu-v5e-ondemand`) and
+  attention's f32 dots in bf16 mode were bf16 dots. XLA's CPU client
+  computes f32 regardless, so the bridge cannot catch this.
+- Spot `v6e-1` (Trillium, 31.2 GiB) in us-east1-d
+  (`…-gcp-us-east1d-v6e-spot-tpu`): bf16 205 / 205, then preempted.
+
+Not yet on a TPU: f32 parity, the f32 passes on v6e / v5p, more than one
+device, real weights, and any speed number (including what `HIGHEST`
+costs attention's f32 dots in bf16 mode).
 
 Sandbox, 2026-12-12 (`docs/runs/2026-12-12-sandbox-xla-bridge-tpu`), through
 the bridge on XLA's CPU client (jax 0.12.1, StableHLO 1.25.3):
@@ -186,10 +199,10 @@ run's README.
 
 Not done, in the order it should happen:
 
-1. **The rest of `check.sh` on a TPU** (the switches, f32, torch parity),
-   on an on-demand node or a luckier spot one; then a 4-chip slice
-   (`ct5p-hightpu-4t` / `v6e-4`, or `tpu7x-standard-4t`, which exposes two
-   devices per chip) for `H3_TPU_DEVICE`.
+1. **`check.sh` on a v6e / v5p** in full (only v5e has run every pass),
+   then a 4-chip slice (`ct5p-hightpu-4t` / `v6e-4`, or
+   `tpu7x-standard-4t`, which exposes two devices per chip) for
+   `H3_TPU_DEVICE`.
 2. A real-weights clip (`h3-plug4` at 480p first, then `longlive-h3`, then
    FastH3 V2 with its VSA), with `--weights bf16`, `--encoder stream` or
    `--embeds`: the 35 B DiT is ~70 GB in bf16 on one device.

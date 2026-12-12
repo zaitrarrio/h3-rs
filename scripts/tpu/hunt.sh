@@ -31,7 +31,7 @@ fi
 for c in "$@"; do
   zone="${c%%:*}"; type="${c#*:}"
   echo "hunt: $type in $zone ($(date -u +%T))"
-  "$root/scripts/tpu/gce-run.sh" "$zone" "$type" "$ref" 2>&1 | grep -vE '^\.+$|^\.+(done|failed)\.$'
+  "$root/scripts/tpu/gce-run.sh" "$zone" "$type" "$ref" 2>&1 | grep --line-buffered -vE '^\.+$|^\.+(done|failed)\.$'
   [[ ${PIPESTATUS[0]} == 0 ]] && { echo "hunt: ran on $type in $zone"; exit 0; }
 done
 echo "hunt: no candidate could be created" >&2
