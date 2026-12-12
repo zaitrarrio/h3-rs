@@ -517,7 +517,8 @@ impl F {
         self.reshape(r, &dims)
     }
 
-    /// `dot_general`: batch dimensions first in the result, then the free
+    /// `dot_general`: f32 operands at `HIGHEST` precision (`precision`);
+    /// batch dimensions first in the result, then the free
     /// dimensions of `a`, then those of `b`.
     pub fn dot(
         &mut self,
@@ -544,11 +545,12 @@ impl F {
             "stablehlo.dot_general",
             &[a, b],
             &format!(
-                "dot_dimension_numbers = #stablehlo.dot<lhs_batching_dimensions = {}, rhs_batching_dimensions = {}, lhs_contracting_dimensions = {}, rhs_contracting_dimensions = {}>",
+                "dot_dimension_numbers = #stablehlo.dot<lhs_batching_dimensions = {}, rhs_batching_dimensions = {}, lhs_contracting_dimensions = {}, rhs_contracting_dimensions = {}>{}",
                 list(&ab),
                 list(&bb),
                 list(&ac),
-                list(&bc)
+                list(&bc),
+                precision(a.el)
             ),
             &dims,
             a.el,
@@ -583,11 +585,12 @@ impl F {
             "stablehlo.convolution",
             &[x, w],
             &format!(
-                "batch_group_count = 1 : i64, dimension_numbers = #stablehlo.conv<[b, f, {sp}]x[o, i, {sp}]->[b, f, {sp}]>, feature_group_count = {groups} : i64, padding = dense<[{}]> : tensor<{n}x2xi64>, window_strides = {}, lhs_dilation = {}, rhs_dilation = {}",
+                "batch_group_count = 1 : i64, dimension_numbers = #stablehlo.conv<[b, f, {sp}]x[o, i, {sp}]->[b, f, {sp}]>, feature_group_count = {groups} : i64, padding = dense<[{}]> : tensor<{n}x2xi64>, window_strides = {}, lhs_dilation = {}, rhs_dilation = {}{}",
                 pads.join(", "),
                 arr(stride),
                 arr(lhs_dilation),
-                arr(rhs_dilation)
+                arr(rhs_dilation),
+                precision(x.el)
             ),
             &dims,
             x.el,
@@ -643,6 +646,20 @@ impl F {
     }
 }
 
+/// The `precision_config` of a `dot_general` / `convolution` with operands of
+/// type `el`. A TPU's default precision multiplies f32 operands in one bf16
+/// pass (~3 significant digits: the f32 checks sat at 2–9e-3 against 2e-3 on
+/// a v5e, `docs/runs/2026-12-12-gcp-tpu-v5e-ondemand`), and attention's f32
+/// dots in bf16 mode would be bf16 dots; `HIGHEST` is the f32 product. XLA's
+/// CPU client computes f32 either way. bf16 operands keep the default.
+fn precision(el: El) -> &'static str {
+    if el == El::F32 {
+        ", precision_config = [#stablehlo<precision HIGHEST>, #stablehlo<precision HIGHEST>]"
+    } else {
+        ""
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -680,5 +697,26 @@ mod tests {
             1,
         );
         assert_eq!(y.dims, vec![1, 8, 7, 5, 5]);
+    }
+
+    #[test]
+    fn f32_products_ask_for_highest_precision() {
+        const HIGHEST: &str =
+            "precision_config = [#stablehlo<precision HIGHEST>, #stablehlo<precision HIGHEST>]";
+        for (el, expect) in [(El::F32, true), (El::Bf16, false)] {
+            let mut f = F::new();
+            let a = f.arg(&[3, 4], el, false);
+            let b = f.arg(&[4, 5], el, false);
+            let d = f.dot(&a, &b, &[], &[(1, 0)]);
+            let x = f.arg(&[1, 2, 6], el, false);
+            let w = f.arg(&[3, 2, 3], el, false);
+            let y = f.conv(&x, &w, &[1], &[(1, 1)], &[1], &[1], 1);
+            let text = f.finish(&[d, y]);
+            assert_eq!(
+                text.matches(HIGHEST).count(),
+                if expect { 2 } else { 0 },
+                "{el:?}:\n{text}"
+            );
+        }
     }
 }

@@ -1,0 +1,9 @@
+machine  v5litepod-1
+commit   a08e700
+plugin   /opt/tpu/lib/python3.10/site-packages/libtpu/libtpu.so
+pjrt     0.75
+attr     xla_version=2
+attr     stablehlo_current_version=1,12,2
+attr     stablehlo_minimum_version=0,9,0
+client   tpu (1 addressable devices)
+memory   0.0 of 15.7 GiB in use on device 0
