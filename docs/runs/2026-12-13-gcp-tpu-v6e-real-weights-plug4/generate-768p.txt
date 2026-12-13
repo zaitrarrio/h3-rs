@@ -1,0 +1,60 @@
+adapter: /w/plug4/generator_lora.safetensors
+tpu: tpu device 0 of 1 (PJRT 0.75, /opt/tpu/lib/python3.10/site-packages/libtpu/libtpu.so), bf16 activations
+load 62.6s
+prompt: 46 rows in 0.0s
+== profile: prompt encoding (Qwen3-VL)
+tpu: 0 programs compiled in 0.0 s
+== profile: prepare (latent encode, AdaLN tables)
+tpu: 38 programs compiled in 5.7 s
+step 1/4 211.23s
+step 2/4 146.28s
+step 3/4 143.40s
+step 4/4 143.72s
+== profile: denoise
+tpu: 84 programs compiled in 77.3 s
+== profile: video decode
+tpu: 109 programs compiled in 139.5 s
+== profile: video decode
+tpu: 109 programs compiled in 139.5 s
+== profile: video decode
+tpu: 109 programs compiled in 139.5 s
+== profile: video decode
+tpu: 109 programs compiled in 139.5 s
+== profile: video decode
+tpu: 109 programs compiled in 139.5 s
+== profile: video decode
+tpu: 109 programs compiled in 139.5 s
+== profile: video decode
+tpu: 109 programs compiled in 139.5 s
+== profile: video decode
+tpu: 109 programs compiled in 139.5 s
+== profile: audio decode
+tpu: 265 programs compiled in 556.7 s
+run 0: total 1194.48s  prepare 5.51s  adaln 46.17s  denoise 644.63s (["211.23", "146.28", "143.40", "143.72"])  decode 80.33s  audio 417.70s
+== profile: remainder
+tpu: 265 programs compiled in 556.7 s
+wrote docs/runs/2026-12-13-h3-rs-tpu-check-1213-0407-tpu-job/draft-768p.y4m (124 frames 1344x768) and docs/runs/2026-12-13-h3-rs-tpu-check-1213-0407-tpu-job/draft-768p.wav
+mux: ffmpeg -i docs/runs/2026-12-13-h3-rs-tpu-check-1213-0407-tpu-job/draft-768p.y4m -i docs/runs/2026-12-13-h3-rs-tpu-check-1213-0407-tpu-job/draft-768p.wav -c:v libx264 -pix_fmt yuv420p -c:a aac docs/runs/2026-12-13-h3-rs-tpu-check-1213-0407-tpu-job/draft-768p.mp4
+	Command being timed: "./target/release/h3 generate --backend tpu --variant h3-plug4 --model-dir /w/h3-base --variant-dir /w/plug4 --embeds /w/embeds/prompt.safetensors --weights bf16 --stream-blocks --tier 768p --seed 7 --out docs/runs/2026-12-13-h3-rs-tpu-check-1213-0407-tpu-job/draft-768p.y4m"
+	User time (seconds): 1139.10
+	System time (seconds): 40.15
+	Percent of CPU this job got: 93%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 21:06.75
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 116551620
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2642418
+	Voluntary context switches: 1383226
+	Involuntary context switches: 9297
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 754776
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

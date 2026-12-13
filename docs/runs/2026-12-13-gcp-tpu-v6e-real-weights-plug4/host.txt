@@ -1,0 +1,3 @@
+host     44 vCPU, 181 GB
+machine  v6e-1
+commit   4fbf6fc

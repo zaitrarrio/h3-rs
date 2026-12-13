@@ -49,8 +49,21 @@ State and invariants only; the reasoning is in `docs/design.md`.
   (denoise 85 s then ~32 s a step; 387 s of it XLA compiling 265 programs,
   the audio decoder 270 s of that), 117 GB host peak
   (`docs/runs/2026-12-12-gcp-tpu-v5e-real-weights-plug4`; the job is
-  `scripts/tpu/jobs/plug4-draft.sh`, `H3_TPU_JOB`). Not yet on a TPU: f32
-  parity, v6e / v5p beyond bf16, more than one device, a compile cache,
+  `scripts/tpu/jobs/plug4-draft.sh`, `H3_TPU_JOB`). On a spot `v6e-1`
+  (Trillium, the H100-class chip with quota here), the same job at 480p and
+  768p (`jobs/plug4-480p-768p.sh`): two clean clips; a steady forward
+  20.6 s at 480p and ~144 s at 768p (4 forwards 147 / 645 s with the
+  first's compilation), XLA compiling 549–557 s of each run, 116 GB host
+  peak; a v6e is only 1.55× a v5e at 480p, so the step is not compute-bound
+  (synchronous streaming, one program per op, attention's f32 `HIGHEST`
+  dots at 768p), ~20× behind the Server Edition's 7.0 s
+  (`docs/runs/2026-12-13-gcp-tpu-v6e-real-weights-plug4`). Jobs take
+  weights from a mirror in the bucket when it has them
+  (`gs://fastvideo-fast-video-517513/weights/`, 147 GB + the prompt's
+  embedding; Hugging Face's CDN 429s repeated unauthenticated pulls) and
+  stream `generate`'s stage lines into the log; spot v6e-1 is preempted
+  within minutes more often than not (four of five nodes). Not yet on a TPU: f32
+  parity, v5p / TPU7x, more than one device, a compile cache,
   any tuned speed. Through the bridge:
   205 / 205 checks (f32 at 2e-3, bf16 at 3e-2) and the torch DiT fixture (5.8e-7
   f32) on jaxlib's XLA CPU client through `scripts/tpu/xla_bridge.py`
