@@ -40,16 +40,59 @@ export HF_XET_HIGH_PERFORMANCE=1 HF_HUB_DISABLE_PROGRESS_BARS=1 PATH="/opt/tpu/b
 ram_gb=$(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo)
 mkdir -p /w && mount -t tmpfs -o size=$((ram_gb - 12))g tmpfs /w || { log "tmpfs failed"; exit 1; }
 base=/w/h3-base plug=/w/plug4
+# Weights come from a mirror in the results bucket when it has them
+# (gs://<bucket>/weights/<repo>/<part>, same region as the node, no rate
+# limit), else from Hugging Face, and are then copied to the mirror for the
+# next run. Unauthenticated Hugging Face downloads of this size get 429s from
+# its CDN (2026-12-13, the third 147 GB pull of a day): they are retried with
+# a growing pause, at the default transfer concurrency after the first
+# failure; `hf download` resumes what it has.
+gcs="$(curl -fs -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/attributes/h3-gcs || true)"
+mirror=""
+if [[ "$gcs" == gs://* ]] && command -v gcloud >/dev/null; then
+  b="${gcs#gs://}"; mirror="gs://${b%%/*}/weights"
+fi
+log "weights mirror: ${mirror:-none (no bucket or no gcloud on this image)}"
 fetch() { # fetch REPO DIR PATTERN…: one --include per pattern (hf 2.x reads
   # further words after --include as file names, which matched nothing)
   local repo="$1" dir="$2"; shift 2
-  local s=$SECONDS inc=() p
-  for p in "$@"; do inc+=(--include "$p"); done
-  hf download "$repo" --local-dir "$dir" "${inc[@]}" >/dev/null || { log "download $repo failed"; return 1; }
+  local s=$SECONDS inc=() p part need=() try
+  mkdir -p "$dir"
   for p in "$@"; do
-    [[ "$p" == */\* ]] || continue
-    [[ -n "$(ls -A "$dir/${p%/\*}" 2>/dev/null)" ]] || { log "download $repo: nothing under ${p%/\*}"; return 1; }
+    part="${p%/\*}"
+    if [[ -n "$mirror" ]] && gcloud storage ls "$mirror/$repo/$part.complete" >/dev/null 2>&1; then
+      if [[ "$p" == */\* ]]; then
+        mkdir -p "$dir/$part" && gcloud storage rsync -r "$mirror/$repo/$part" "$dir/$part" >/dev/null 2>&1
+      else
+        gcloud storage cp "$mirror/$repo/$part" "$dir/$part" >/dev/null 2>&1
+      fi && { log "mirror: $repo $part"; continue; }
+      log "mirror copy of $repo $part failed; taking it from Hugging Face"
+    fi
+    need+=("$p")
   done
+  if ((${#need[@]})); then
+    for p in "${need[@]}"; do inc+=(--include "$p"); done
+    for try in 1 2 3 4 5 6; do
+      hf download "$repo" --local-dir "$dir" "${inc[@]}" >/dev/null 2>"$OUT/hf-download.txt" && break
+      log "download $repo failed (try $try): $(tail -n 1 "$OUT/hf-download.txt" | cut -c1-200)"
+      ((try == 6)) && return 1
+      unset HF_XET_HIGH_PERFORMANCE
+      sleep $((try * 60))
+    done
+    for p in "${need[@]}"; do
+      part="${p%/\*}"
+      if [[ "$p" == */\* ]]; then
+        [[ -n "$(ls -A "$dir/$part" 2>/dev/null)" ]] || { log "download $repo: nothing under $part"; return 1; }
+      fi
+      [[ -n "$mirror" ]] || continue
+      if [[ "$p" == */\* ]]; then
+        gcloud storage rsync -r "$dir/$part" "$mirror/$repo/$part" >/dev/null 2>&1
+      else
+        gcloud storage cp "$dir/$part" "$mirror/$repo/$part" >/dev/null 2>&1
+      fi && echo ok | gcloud storage cp - "$mirror/$repo/$part.complete" >/dev/null 2>&1 \
+        || log "mirror upload of $repo $part failed (the run goes on)"
+    done
+  fi
   log "fetched $repo $* into $dir: $(du -sh "$dir" | cut -f1) in $((SECONDS - s)) s"
 }
 
