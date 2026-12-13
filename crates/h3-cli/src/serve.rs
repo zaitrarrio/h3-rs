@@ -70,7 +70,6 @@ use h3_core::{
 };
 use h3_model::{
     audio_vae::AudioVae,
-    chunked::ChunkPlan,
     dit::{AdalnTables, H3Dit, LoadOptions},
     esrgan::{Esrgan, EsrganConfig},
     pipeline::{Event, Pipeline, Prompt, Request},
@@ -738,22 +737,61 @@ pub fn engine<B: Backend>(
             })
         }
     };
-    // A chunked sampler's clocks are fixed (0.999 and 1 − σ per stage), so
-    // its AdaLN tables are computed once here and reused by every job (the
-    // 13 B modulation weights take ~46 s per pass on the real model).
-    if let (None, Sampler::Chunked { nfe }) = (&tables, &variant.sampler) {
-        stage("computing the chunked sampler's AdaLN tables");
-        let plan = ChunkPlan::new(*nfe, variant.shifts)?;
-        tables = Some(
-            pipe.dit
-                .adaln_tables(&be, src.as_ref(), adapters, &plan.clocks(), None)?,
-        );
+    // The engine's sampler is fixed, so the clean times its jobs visit are
+    // too, whatever the task (`plan_timesteps`: a ladder's steps plus the
+    // keyframe and clean clocks; a chunked sampler's 0.999 and 1 − σ per
+    // stage). Without a `--tables` file the AdaLN tables are computed once
+    // here and reused by every job: computing them in each job is ~46 s on
+    // the real model (the 13 B modulation weights stream through per pass),
+    // which every job of a variant without a file paid (the Turbo and CFG
+    // LoRAs touch the modulation and can take no other variant's file). A
+    // base model run at many steps would hold gigabytes of rows, so above
+    // the cap each job computes its own as before; `H3_SERVE_TABLES=job`
+    // asks for that too.
+    let sampler = match sampler_plan(&variant) {
+        Ok(p) => p,
+        Err(e) => return Err(anyhow!("{e}")),
+    };
+    let mut tables_from = if tables.is_some() { "file" } else { "job" };
+    if tables.is_none() {
+        let ts = h3_model::pipeline::plan_timesteps(&sampler);
+        let cfg = &pipe.dit.cfg;
+        let row = (cfg.layers * H3Config::MOD_SLOTS * H3Config::MODALITIES + 2) * cfg.hidden * 4;
+        let bytes = ts.len() * row;
+        let per_job = std::env::var("H3_SERVE_TABLES").is_ok_and(|v| v == "job");
+        if per_job || bytes > SERVE_TABLES_MAX_BYTES {
+            eprintln!(
+                "AdaLN tables: computed per job ({} timesteps, {:.1} GB{})",
+                ts.len(),
+                bytes as f64 / 1e9,
+                if per_job { ", H3_SERVE_TABLES=job" } else { "" }
+            );
+        } else {
+            stage(&format!(
+                "computing the AdaLN tables once ({} timesteps)",
+                ts.len()
+            ));
+            let t1 = Instant::now();
+            tables = Some(
+                pipe.dit
+                    .adaln_tables(&be, src.as_ref(), adapters, &ts, None)?,
+            );
+            tables_from = "engine";
+            eprintln!(
+                "AdaLN tables: {} timesteps in {:.1}s, reused by every job",
+                ts.len(),
+                t1.elapsed().as_secs_f64()
+            );
+        }
     }
     stage("waiting for the device");
     be.sync();
     {
         let mut info = shared.info.lock().unwrap();
         info["ready"] = json!(true);
+        // Where a job's AdaLN tables come from: a `--tables` file, the engine
+        // (computed once at start), or each job.
+        info["tables"] = json!(tables_from);
         info["upscale"] = json!(upscaler.as_ref().map(|u| u.cfg.scale));
         info["upscale_max_pixels"] = json!(finish::SERVE_MAX_OUT_PIXELS);
         info["model"] = json!(model);
@@ -766,10 +804,6 @@ pub fn engine<B: Backend>(
         be.name(),
         t0.elapsed().as_secs_f64()
     );
-    let sampler = match sampler_plan(&variant) {
-        Ok(p) => p,
-        Err(e) => return Err(anyhow!("{e}")),
-    };
     let _ = Schedule::uniform;
     let pika = variant.pika_buckets;
     let sizing = if s.chunked() {
@@ -920,6 +954,10 @@ pub fn engine<B: Backend>(
     }
     Ok(())
 }
+
+/// The most host memory the engine's own AdaLN tables may take (f32 rows:
+/// 19.4 MB a timestep on the full model, so ~100 timesteps).
+const SERVE_TABLES_MAX_BYTES: usize = 2 << 30;
 
 /// Upscale a finished job's frames and keep them as JPEGs, frame by frame.
 fn upscale_job<B: Backend>(
@@ -2458,6 +2496,8 @@ mod tests {
             assert!(t.elapsed().as_secs() < 300, "engine did not come up");
         };
         assert_eq!(info["tasks"], json!(["t2va", "fl2va", "ref2va"]));
+        // No `--tables` file: the engine computed the AdaLN tables once at start.
+        assert_eq!(info["tables"], json!("engine"));
         assert_eq!(info["inputs"]["max_body_bytes"], json!(MAX_BODY));
         assert_eq!(info["max_frames"], json!(124));
 
@@ -2577,6 +2617,7 @@ mod tests {
         };
         assert_eq!(info["tasks"], json!(["t2va", "ref2va"]));
         assert_eq!(info["variant"], json!("longlive-h3"));
+        assert_eq!(info["tables"], json!("engine"));
         assert_eq!(info["fps"], json!(packing::FPS));
         assert_eq!(
             (info["width"].as_u64(), info["height"].as_u64()),

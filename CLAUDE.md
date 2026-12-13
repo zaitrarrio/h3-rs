@@ -729,6 +729,18 @@ State and invariants only; the reasoning is in `docs/design.md`.
 - `h3 serve` binds 127.0.0.1, answers CORS for one `--allow-origin` only, and
   rejects non-JSON or foreign-origin generate requests; `web/demo.html` is
   compiled into the binary (rebuild after editing).
+  Its sampler is fixed, so without `--tables` it computes the AdaLN tables
+  once at start from the plan's clean times (`pipeline::plan_timesteps`: the
+  ladder's steps, the keyframe clock and 1; a chunked sampler's clocks) and
+  every job, whatever its task, reuses them (`/api/info` `tables`: `file` |
+  `engine` | `job`). Each job computed its own before, ~46 s on the real
+  model, which every job of a variant without a table file paid (`h3-turbo4`
+  / `-turbo8` / `h3-cfg`: fastvideo-studio's segments on them took ~64 s
+  against `h3-plug4`'s 16.5 s, `docs/runs/2026-12-12-runpod-6000s-modes`
+  there). Over 2 GiB of rows (a base model at ~100 timesteps), or with
+  `H3_SERVE_TABLES=job`, jobs compute their own as before. The tiny pipeline
+  gives the same bytes either way, with and without keyframes
+  (`tables_of_the_plan_serve_every_task`); not yet timed on a GPU.
   `serve` crops off-grid sizes like `generate` (`finish.rs` is shared) and,
   with `--upscale`, runs Real-ESRGAN on a finished clip when the request
   asks (`upscale: true | 2 | 3 | 4`): stage `upscaling`, frames kept as

@@ -930,21 +930,7 @@ impl<B: Backend> Pipeline<B> {
 
     /// The distinct clean times a request's sampler visits (for `h3 adaln-tables`).
     pub fn timesteps_of(&self, req: &Request) -> Result<Vec<f32>> {
-        let (video_sched, audio_sched) = match &req.sampler {
-            SamplerPlan::Schedules { video, audio } => (video.clone(), audio.clone()),
-            SamplerPlan::Pdd(p) => p.schedules(),
-            SamplerPlan::Chunked(p) => return Ok(p.clocks()),
-        };
-        let mut all = vec![KEYFRAME_NOISE_AUG, 1.0];
-        for i in 0..video_sched.steps() {
-            for t in [video_sched.timestep(i), audio_sched.timestep(i)] {
-                if !all.contains(&t) {
-                    all.push(t);
-                }
-            }
-        }
-        all.sort_by(|a, b| a.total_cmp(b));
-        Ok(all)
+        Ok(plan_timesteps(&req.sampler))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1025,6 +1011,29 @@ pub fn unpatch_rows(
         }
     }
     v
+}
+
+/// The distinct clean times a sampler plan visits, whatever the task: each
+/// step's video and audio time, the keyframe rows' clock
+/// (`KEYFRAME_NOISE_AUG`, where a step's own time is below it) and the clean
+/// rows' 1. Tables computed for these cover every request the plan runs, so
+/// an engine with a fixed plan (`h3 serve`) computes them once.
+pub fn plan_timesteps(sampler: &SamplerPlan) -> Vec<f32> {
+    let (video_sched, audio_sched) = match sampler {
+        SamplerPlan::Schedules { video, audio } => (video.clone(), audio.clone()),
+        SamplerPlan::Pdd(p) => p.schedules(),
+        SamplerPlan::Chunked(p) => return p.clocks(),
+    };
+    let mut all = vec![KEYFRAME_NOISE_AUG, 1.0];
+    for i in 0..video_sched.steps() {
+        for t in [video_sched.timestep(i), audio_sched.timestep(i)] {
+            if !all.contains(&t) {
+                all.push(t);
+            }
+        }
+    }
+    all.sort_by(|a, b| a.total_cmp(b));
+    all
 }
 
 #[cfg(test)]
@@ -1109,6 +1118,96 @@ mod tests {
             .unwrap();
         assert_eq!((out.width, out.height), (64, 32));
         assert!(out.frames > 0 && out.rgb.len() == out.frames * 64 * 32 * 3);
+    }
+
+    /// `h3 serve` computes the AdaLN tables once from its plan
+    /// (`plan_timesteps`) and hands them to every job. They must cover a
+    /// text-only request and one with keyframes, and give the clip the
+    /// per-request computation gives, byte for byte.
+    #[test]
+    fn tables_of_the_plan_serve_every_task() {
+        let be = Cpu;
+        let cfg = H3Config::tiny();
+        let src = Synthetic { seed: 1 };
+        let pipe = Pipeline {
+            dit: H3Dit::load(&be, cfg.clone(), &src, &Default::default(), &[]).unwrap(),
+            vae: Some(VideoVae::load(&be, VideoVaeConfig::tiny(), &src, true, true).unwrap()),
+            audio_vae: Some(
+                AudioVae::load(&be, AudioVaeConfig::tiny(), &src, false, true).unwrap(),
+            ),
+            tae: Some(TaeH3::load(&be, TaeH3Config::tiny(), &src).unwrap()),
+        };
+        let plans = [
+            SamplerPlan::Schedules {
+                video: Schedule::from_rungs(&PIKA_KNOTS, 12.0, StepRule::Renoise).unwrap(),
+                audio: Schedule::from_rungs(&PIKA_KNOTS, 3.0, StepRule::Renoise).unwrap(),
+            },
+            SamplerPlan::Schedules {
+                video: Schedule::uniform(3, 12.0).unwrap(),
+                audio: Schedule::uniform(3, 3.0).unwrap(),
+            },
+        ];
+        for sampler in plans {
+            let ts = plan_timesteps(&sampler);
+            assert!(ts.contains(&KEYFRAME_NOISE_AUG) && ts.contains(&1.0));
+            assert!(
+                ts.windows(2).all(|w| w[0] < w[1]),
+                "sorted, distinct: {ts:?}"
+            );
+            let tables = pipe.dit.adaln_tables(&be, &src, &[], &ts, None).unwrap();
+            for keyed in [false, true] {
+                let mut r = Rng::new(3);
+                let keyframe = Volume::from_data(
+                    3,
+                    1,
+                    32,
+                    64,
+                    r.uniform(3 * 32 * 64, 0.5)
+                        .iter()
+                        .map(|v| v + 0.5)
+                        .collect(),
+                );
+                let req = Request {
+                    prompt: Prompt::text_only(r.normal(4 * cfg.text_dim), cfg.text_dim),
+                    geometry: Geometry {
+                        width: 64,
+                        height: 32,
+                        frames: 124,
+                    },
+                    seed: 7,
+                    keyframes: if keyed {
+                        vec![(Anchor::First, keyframe.clone()), (Anchor::Last, keyframe)]
+                    } else {
+                        vec![]
+                    },
+                    references: vec![],
+                    continuation: None,
+                    memory: Default::default(),
+                    sampler: sampler.clone(),
+                    attention: Attention::Dense {
+                        qk8: false,
+                        pv8: false,
+                    },
+                    dense_first_steps: 0,
+                    ffn_chunk: usize::MAX,
+                    tiling: None,
+                    preview: true,
+                };
+                assert_eq!(pipe.timesteps_of(&req).unwrap(), ts);
+                let per_job = pipe
+                    .generate(&be, &src, &[], None, &req, &mut |_| {})
+                    .unwrap();
+                let once = pipe
+                    .generate(&be, &src, &[], Some(&tables), &req, &mut |_| {})
+                    .unwrap();
+                assert!(per_job.frames > 0);
+                assert!(
+                    once.rgb == per_job.rgb,
+                    "keyframes {keyed}: the clips differ"
+                );
+                assert_eq!(once.audio, per_job.audio);
+            }
+        }
     }
 
     /// LongLive-H3's chunked sampler through `generate` on the tiny pipeline:
