@@ -96,20 +96,31 @@ fetch() { # fetch REPO DIR PATTERN…: one --include per pattern (hf 2.x reads
   log "fetched $repo $* into $dir: $(du -sh "$dir" | cut -f1) in $((SECONDS - s)) s"
 }
 
-log "text encoder"
-fetch MiniMaxAI/MiniMax-H3 "$base" 'text_encoder/*' 'tokenizer/*' 'processor/*' 'model_index.json' 'scheduler/*' 'audio_scheduler/*' || exit 1
-s=$SECONDS
-for be in tpu cpu; do
-  rm -rf /w/embeds
-  if $h3 encode --backend "$be" --model-dir "$base" --encoder stream --prompt "$prompt" --out-dir /w/embeds \
-      > "$OUT/encode-$be.txt" 2>&1; then
-    log "encoded on $be in $((SECONDS - s)) s"; break
-  fi
-  log "encode on $be failed: $(tail -n 3 "$OUT/encode-$be.txt" | tr '\n' ' ')"
-done
+# The prompt's embedding is kept in the mirror too: a later run (a spot node
+# is often preempted before it finishes) skips the 63 GB encoder.
+small=('tokenizer/*' 'processor/*' 'model_index.json' 'scheduler/*' 'audio_scheduler/*')
+embed_key="embeds/plug4-draft-$(printf '%s' "$prompt" | sha256sum | cut -c1-16).safetensors"
+mkdir -p /w/embeds
+if [[ -n "$mirror" ]] && gcloud storage cp "$mirror/$embed_key" /w/embeds/prompt.safetensors >/dev/null 2>&1; then
+  log "embedding from the mirror ($embed_key); the text encoder is not fetched"
+  fetch MiniMaxAI/MiniMax-H3 "$base" "${small[@]}" || exit 1
+else
+  log "text encoder"
+  fetch MiniMaxAI/MiniMax-H3 "$base" 'text_encoder/*' "${small[@]}" || exit 1
+  s=$SECONDS
+  for be in tpu cpu; do
+    rm -rf /w/embeds
+    if $h3 encode --backend "$be" --model-dir "$base" --encoder stream --prompt "$prompt" --out-dir /w/embeds \
+        > "$OUT/encode-$be.txt" 2>&1; then
+      log "encoded on $be in $((SECONDS - s)) s"; break
+    fi
+    log "encode on $be failed: $(tail -n 3 "$OUT/encode-$be.txt" | tr '\n' ' ')"
+  done
+  rm -rf "$base/text_encoder"
+fi
 embeds="$(ls /w/embeds/*.safetensors 2>/dev/null | head -n 1)"
 [[ -n "$embeds" ]] || { log "no embedding"; exit 1; }
-rm -rf "$base/text_encoder"
+[[ -n "$mirror" ]] && gcloud storage cp -n "$embeds" "$mirror/$embed_key" >/dev/null 2>&1
 
 log "DiT, VAEs, adapter"
 fetch MiniMaxAI/MiniMax-H3 "$base" 'transformer/*' 'vae/*' 'audio_vae/*' || exit 1
