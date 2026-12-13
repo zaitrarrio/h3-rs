@@ -13,6 +13,9 @@
 # through the TPU API (Compute Engine cannot delete it), arms its own hard stop
 # (the TPU API has no max-run-duration), and uploads its log to
 # <h3-gcs>/<node>.log every minute (gcloud has no serial console for it).
+# h3-job (a bash script, optional) runs instead of check.sh, in /opt/h3-rs
+# with OUT=docs/runs/<date>-<name>-tpu-job (`scripts/tpu/jobs/`); its folder
+# is uploaded the same way, and its media files (mp4, wav, jpg) one by one.
 set -uo pipefail
 exec > >(tee -a /var/log/h3-tpu.log /dev/ttyS0) 2>&1
 
@@ -81,9 +84,19 @@ git clone --depth 1 --branch "$ref" "$repo" /opt/h3-rs 2>/dev/null \
   || { git clone "$repo" /opt/h3-rs && git -C /opt/h3-rs checkout "$ref"; } || finish clone-failed
 cd /opt/h3-rs || finish clone-failed
 status=ok
-timeout "$((hours * 60 - 10))m" bash scripts/tpu/check.sh "$name" || status="check-exit-$?"
+job="$(md instance/attributes/h3-job)"
+if [[ -n "$job" ]]; then
+  printf '%s\n' "$job" > /opt/h3-job.sh
+  OUT="docs/runs/$(date -u +%F)-$name-tpu-job"; export OUT
+  timeout "$((hours * 60 - 10))m" bash /opt/h3-job.sh 2>&1 | tee "$OUT.log"
+  rc=${PIPESTATUS[0]}; mkdir -p "$OUT"; mv "$OUT.log" "$OUT/job.txt"
+  (( rc == 0 )) || status="job-exit-$rc"
+  out="$OUT"
+else
+  timeout "$((hours * 60 - 10))m" bash scripts/tpu/check.sh "$name" || status="check-exit-$?"
+  out="$(ls -d docs/runs/*-tpu-check 2>/dev/null | tail -n 1)"
+fi
 
-out="$(ls -d docs/runs/*-tpu-check 2>/dev/null | tail -n 1)"
 if [[ -n "$out" ]]; then
   for f in "$out"/*.txt; do
     echo "H3-TPU-FILE-BEGIN $(basename "$f")"
@@ -94,6 +107,11 @@ if [[ -n "$out" ]]; then
     tar -C "$(dirname "$out")" -czf /tmp/h3-tpu.tgz "$(basename "$out")"
     gcs_put /tmp/h3-tpu.tgz "$(basename "$out").tgz" application/gzip \
       && echo "H3-TPU-UPLOADED $gcs/$(basename "$out").tgz" || echo "H3-TPU-UPLOAD-FAILED $gcs (the VM's service account needs storage.objects.create on the bucket)"
+    for f in "$out"/*.mp4 "$out"/*.wav "$out"/*.jpg; do
+      [[ -f "$f" ]] || continue
+      case "$f" in *.mp4) t=video/mp4 ;; *.wav) t=audio/wav ;; *) t=image/jpeg ;; esac
+      gcs_put "$f" "$(basename "$out")/$(basename "$f")" "$t" && echo "H3-TPU-UPLOADED $gcs/$(basename "$out")/$(basename "$f")"
+    done
   fi
 fi
 finish "$status"

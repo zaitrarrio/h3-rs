@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# A real-weights clip on a TPU VM: LongLive-Plug's four-step draft (h3-plug4)
+# of the fox prompt, seed 7, bf16 weights, blocks streamed from host memory.
+# Run by scripts/tpu/gce-startup.sh as the instance's `h3-job` (gce-run.sh
+# with H3_TPU_JOB=scripts/tpu/jobs/plug4-draft.sh), in /opt/h3-rs, with OUT
+# the result folder it uploads.
+#
+# The TPU API's boot disk is 100 GB, so the weights live in RAM (a tmpfs):
+# the text encoder (67 GB) first, the prompt encoded to an embedding, the
+# encoder deleted, then the DiT (66 GB) and the VAEs (11 GB): ~145 GB at the
+# peak with the streamed blocks' host copy, which needs a host with ≥ 176 GB
+# (v6e-1, v5litepod-4 and up). Everything comes from public Hugging Face
+# repos. H3_JOB_TIERS (default "480p 288p") are tried in order until one
+# writes a clip.
+set -uo pipefail
+: "${OUT:?OUT is the result folder}"
+mkdir -p "$OUT"
+log() { echo "job $(date -u +%T) $*"; }
+t0=$SECONDS
+prompt="A red fox trots through fresh snow in a birch forest at dawn, its breath steaming, low golden sunlight, shallow depth of field; snow crunches softly under its paws and a distant woodpecker taps."
+
+{
+  echo "host     $(nproc) vCPU, $(awk '/MemTotal/ {printf "%.0f GB", $2 / 1e6}' /proc/meminfo)"
+  echo "machine  $(curl -fs -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/attributes/accelerator-type || true)"
+  echo "commit   $(git rev-parse --short HEAD)"
+} | tee "$OUT/host.txt"
+
+log "build"
+cargo build --release --locked -p h3-cli --features tpu 2>&1 | tail -n 2
+h3=./target/release/h3
+[[ -x $h3 ]] || { log "build failed"; exit 1; }
+
+log "tools"
+apt-get install -yq ffmpeg time >/dev/null 2>&1 || log "ffmpeg / time missing"
+/opt/tpu/bin/pip install -q -U huggingface_hub safetensors numpy 2>&1 | tail -n 1
+/opt/tpu/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu 2>&1 | tail -n 1
+export HF_XET_HIGH_PERFORMANCE=1 HF_HUB_DISABLE_PROGRESS_BARS=1 PATH="/opt/tpu/bin:$PATH"
+
+ram_gb=$(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo)
+mkdir -p /w && mount -t tmpfs -o size=$((ram_gb - 12))g tmpfs /w || { log "tmpfs failed"; exit 1; }
+base=/w/h3-base plug=/w/plug4
+fetch() { # fetch REPO DIR PATTERN…: one --include per pattern (hf 2.x reads
+  # further words after --include as file names, which matched nothing)
+  local repo="$1" dir="$2"; shift 2
+  local s=$SECONDS inc=() p
+  for p in "$@"; do inc+=(--include "$p"); done
+  hf download "$repo" --local-dir "$dir" "${inc[@]}" >/dev/null || { log "download $repo failed"; return 1; }
+  for p in "$@"; do
+    [[ "$p" == */\* ]] || continue
+    [[ -n "$(ls -A "$dir/${p%/\*}" 2>/dev/null)" ]] || { log "download $repo: nothing under ${p%/\*}"; return 1; }
+  done
+  log "fetched $repo $* into $dir: $(du -sh "$dir" | cut -f1) in $((SECONDS - s)) s"
+}
+
+log "text encoder"
+fetch MiniMaxAI/MiniMax-H3 "$base" 'text_encoder/*' 'tokenizer/*' 'processor/*' 'model_index.json' 'scheduler/*' 'audio_scheduler/*' || exit 1
+s=$SECONDS
+for be in tpu cpu; do
+  rm -rf /w/embeds
+  if $h3 encode --backend "$be" --model-dir "$base" --encoder stream --prompt "$prompt" --out-dir /w/embeds \
+      > "$OUT/encode-$be.txt" 2>&1; then
+    log "encoded on $be in $((SECONDS - s)) s"; break
+  fi
+  log "encode on $be failed: $(tail -n 3 "$OUT/encode-$be.txt" | tr '\n' ' ')"
+done
+embeds="$(ls /w/embeds/*.safetensors 2>/dev/null | head -n 1)"
+[[ -n "$embeds" ]] || { log "no embedding"; exit 1; }
+rm -rf "$base/text_encoder"
+
+log "DiT, VAEs, adapter"
+fetch MiniMaxAI/MiniMax-H3 "$base" 'transformer/*' 'vae/*' 'audio_vae/*' || exit 1
+fetch Efficient-Large-Model/LongLive-Plug-MiniMax-H3-few-step "$plug" 'generator_lora.pt' 'EXPORT_VALIDATION.json' || exit 1
+/opt/tpu/bin/python3 scripts/reference/convert_longlive_plug.py "$plug" > "$OUT/convert.txt" 2>&1 || { log "adapter conversion failed: $(tail -n 2 "$OUT/convert.txt")"; exit 1; }
+rm -f "$plug/generator_lora.pt"
+free -g | sed -n 2p | sed 's/^/job mem /'
+
+for tier in ${H3_JOB_TIERS:-480p 288p}; do
+  log "generate $tier"
+  s=$SECONDS
+  timer=(); [[ -x /usr/bin/time ]] && timer=(/usr/bin/time -v)
+  if ${timer[@]+"${timer[@]}"} $h3 generate --backend tpu --variant h3-plug4 \
+      --model-dir "$base" --variant-dir "$plug" --embeds "$embeds" \
+      --weights bf16 --stream-blocks --tier "$tier" --seed 7 \
+      --out "$OUT/draft-$tier.y4m" > "$OUT/generate-$tier.txt" 2>&1; then
+    log "generate $tier ok in $((SECONDS - s)) s"
+    grep -E '^(load|prompt|step|run 0|wrote)|Maximum resident' "$OUT/generate-$tier.txt"
+    if command -v ffmpeg >/dev/null; then
+      ffmpeg -loglevel error -y -i "$OUT/draft-$tier.y4m" -i "$OUT/draft-$tier.wav" \
+        -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac "$OUT/draft-$tier.mp4" \
+        && ffmpeg -loglevel error -y -i "$OUT/draft-$tier.y4m" \
+          -vf "select=not(mod(n\,31)),scale=320:-1,tile=5x1" -frames:v 1 "$OUT/draft-$tier-strip.jpg" \
+        && rm -f "$OUT/draft-$tier.y4m"
+    fi
+    break
+  fi
+  log "generate $tier failed in $((SECONDS - s)) s: $(grep -vE '^\s' "$OUT/generate-$tier.txt" | tail -n 4 | tr '\n' ' ')"
+done
+log "done in $((SECONDS - t0)) s"
+ls -la "$OUT"

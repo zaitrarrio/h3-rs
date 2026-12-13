@@ -1,0 +1,1 @@
+/w/plug4/generator_lora.safetensors: 624 tensors, step 1000, 691798016 parameters

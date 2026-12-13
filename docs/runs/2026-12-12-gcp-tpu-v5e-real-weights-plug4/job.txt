@@ -1,0 +1,40 @@
+host     112 vCPU, 198 GB
+machine  v5litepod-4
+commit   10763cd
+job 23:23:05 build
+   Compiling h3-cli v0.1.0 (/opt/h3-rs/crates/h3-cli)
+    Finished `release` profile [optimized] target(s) in 35.86s
+job 23:23:41 tools
+job 23:24:42 text encoder
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+job 23:29:09 fetched MiniMaxAI/MiniMax-H3 text_encoder/* tokenizer/* processor/* model_index.json scheduler/* audio_scheduler/* into /w/h3-base: 63G in 267 s
+job 23:29:30 encoded on tpu in 21 s
+job 23:29:41 DiT, VAEs, adapter
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+job 23:34:29 fetched MiniMaxAI/MiniMax-H3 transformer/* vae/* audio_vae/* into /w/h3-base: 73G in 288 s
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+job 23:34:33 fetched Efficient-Large-Model/LongLive-Plug-MiniMax-H3-few-step generator_lora.pt EXPORT_VALIDATION.json into /w/plug4: 2.6G in 4 s
+job mem Mem:             188           1         105          74          81         110
+job 23:34:39 generate 480p
+job 23:45:53 generate 480p ok in 674 s
+load 73.7s
+prompt: 46 rows in 0.0s
+step 1/4 85.46s
+step 2/4 33.74s
+step 3/4 31.83s
+step 4/4 31.91s
+run 0: total 587.08s  prepare 5.60s  adaln 57.74s  denoise 182.94s (["85.46", "33.74", "31.83", "31.91"])  decode 69.70s  audio 271.00s
+wrote docs/runs/2026-12-12-h3-rs-tpu-check-1212-2319-tpu-job/draft-480p.y4m (124 frames 832x480) and docs/runs/2026-12-12-h3-rs-tpu-check-1212-2319-tpu-job/draft-480p.wav
+	Maximum resident set size (kbytes): 116786200
+job 23:45:54 done in 1369 s
+total 2508
+drwxr-xr-x  2 root root    4096 Dec 12 23:45 .
+drwxr-xr-x 45 root root    4096 Dec 12 23:23 ..
+-rw-r--r--  1 root root      82 Dec 12 23:34 convert.txt
+-rw-r--r--  1 root root   43787 Dec 12 23:45 draft-480p-strip.jpg
+-rw-r--r--  1 root root 1834585 Dec 12 23:45 draft-480p.mp4
+-rw-r--r--  1 root root  662444 Dec 12 23:45 draft-480p.wav
+-rw-r--r--  1 root root     481 Dec 12 23:29 encode-tpu.txt
+-rw-r--r--  1 root root    2717 Dec 12 23:45 generate-480p.txt
+-rw-r--r--  1 root root      64 Dec 12 23:23 host.txt

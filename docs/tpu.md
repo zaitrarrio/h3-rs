@@ -152,9 +152,21 @@ the PJRT call layer or the TPU compiler's own behaviour.
 - Spot `v6e-1` (Trillium, 31.2 GiB) in us-east1-d
   (`…-gcp-us-east1d-v6e-spot-tpu`): bf16 205 / 205, then preempted.
 
+- **Real weights** (`docs/runs/2026-12-12-gcp-tpu-v5e-real-weights-plug4`):
+  `h3-plug4` at 480p, fox prompt, seed 7, `--weights bf16 --stream-blocks
+  --embeds` with the prompt encoded on the TPU, one chip of an on-demand
+  `v5litepod-4`: a clean clip with audio. `generate` 674 s: load 74 s,
+  tables 58 s, denoise 85 s (first step, mostly compiles) then ~32 s per
+  step, video decode 70 s, audio decode 271 s; 387 s of the run is XLA
+  compiling 265 programs. 117 GB host peak.
+  `H3_TPU_JOB=scripts/tpu/jobs/plug4-draft.sh scripts/tpu/gce-run.sh …`
+  repeats it (weights from Hugging Face into a tmpfs: the TPU API boot disk
+  is a fixed 100 GB, so the host needs ≥ 176 GB).
+
 Not yet on a TPU: f32 parity, the f32 passes on v6e / v5p, more than one
-device, real weights, and any speed number (including what `HIGHEST`
-costs attention's f32 dots in bf16 mode).
+device, a cache of compiled programs (the first thing to build: compiling
+is most of a real run), and any tuned speed number (including what
+`HIGHEST` costs attention's f32 dots in bf16 mode).
 
 Sandbox, 2026-12-12 (`docs/runs/2026-12-12-sandbox-xla-bridge-tpu`), through
 the bridge on XLA's CPU client (jax 0.12.1, StableHLO 1.25.3):
@@ -206,9 +218,9 @@ Not done, in the order it should happen:
    then a 4-chip slice (`ct5p-hightpu-4t` / `v6e-4`, or
    `tpu7x-standard-4t`, which exposes two devices per chip) for
    `H3_TPU_DEVICE`.
-2. A real-weights clip (`h3-plug4` at 480p first, then `longlive-h3`, then
-   FastH3 V2 with its VSA), with `--weights bf16`, `--encoder stream` or
-   `--embeds`: the 35 B DiT is ~70 GB in bf16 on one device.
+2. More real-weights clips (`h3-plug4` 480p is done: `longlive-h3`, then
+   FastH3 V2 with its VSA), and a disk cache of serialized executables so
+   that a run is not two thirds compilation.
 3. Measure before optimizing. No speed number exists for this backend.
    Likely first items: compile time per program (cache serialized
    executables on disk), the per-op dispatch cost, bf16 attention dots,

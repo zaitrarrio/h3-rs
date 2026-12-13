@@ -42,9 +42,16 @@ State and invariants only; the reasoning is in `docs/design.md`.
   (`…-gcp-us-east1d-v6e-spot-tpu`). f32 products carry `precision_config =
   HIGHEST` (`hlo.rs`, `precision`): a TPU's default multiplies f32 in one
   bf16 pass, which failed 74 f32 checks at 2–9e-3
-  (`…-gcp-tpu-v5e-ondemand`) and the bridge's CPU client never shows. Not
-  yet run on a TPU: f32 parity, v6e / v5p beyond bf16, more than one
-  device, real weights, any speed number. Through the bridge:
+  (`…-gcp-tpu-v5e-ondemand`) and the bridge's CPU client never shows. **Real
+  weights once**: `h3-plug4` 480p from the public HF trees, `--weights bf16
+  --stream-blocks --embeds` (prompt encoded on the TPU), one chip of an
+  on-demand `v5litepod-4`: a clean clip with audio, 674 s of `generate`
+  (denoise 85 s then ~32 s a step; 387 s of it XLA compiling 265 programs,
+  the audio decoder 270 s of that), 117 GB host peak
+  (`docs/runs/2026-12-12-gcp-tpu-v5e-real-weights-plug4`; the job is
+  `scripts/tpu/jobs/plug4-draft.sh`, `H3_TPU_JOB`). Not yet on a TPU: f32
+  parity, v6e / v5p beyond bf16, more than one device, a compile cache,
+  any tuned speed. Through the bridge:
   205 / 205 checks (f32 at 2e-3, bf16 at 3e-2) and the torch DiT fixture (5.8e-7
   f32) on jaxlib's XLA CPU client through `scripts/tpu/xla_bridge.py`
   (`H3_TPU_BRIDGE`, CI job `tpu`, `task test:tpu`;
@@ -71,7 +78,10 @@ State and invariants only; the reasoning is in `docs/design.md`.
   and no serial console (the log streams to the bucket); the VM clones over
   HTTPS. Capacity on 2026-12-12: spot v6e only in us-east1-d; on-demand
   v6e nowhere in the US (no capacity, quota 0, or "no permission" in
-  us-east1-d / us-central1-b); on-demand v5e in us-south1-a.
+  us-east1-d / us-central1-b); on-demand v5e in us-south1-a. The TPU API boot disk is a fixed 100 GB: a
+  real-weights job keeps the weights in a tmpfs (encoder first, deleted
+  after encoding), so it needs ≥ 176 GB of host RAM (`v5litepod-4`,
+  `v6e-1`; not `v5litepod-1`, 48 GB).
 - No speed claim without a measurement on named hardware (card, driver,
   power limit) recorded under `docs/runs/`. 1344×768×124, VSA 0.8, per
   block / per real FastH3-V2 forward: RTX A6000 470 ms / 25.1 s (int8), L40S

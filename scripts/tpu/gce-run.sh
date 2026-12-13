@@ -42,7 +42,9 @@
 # H3_TPU_IMAGE_PROJECT, H3_TPU_PROVISIONING (Compute Engine: FLEX_START by
 # default, STANDARD for on-demand quota; TPU API: SPOT by default, preemptible,
 # or STANDARD), H3_TPU_RUNTIME (TPU API software version; v2-alpha-tpuv6e,
-# v2-alpha-tpuv5-lite or v2-alpha-tpuv5 by family), H3_TPU_SERVICE_ACCOUNT (the
+# v2-alpha-tpuv5-lite or v2-alpha-tpuv5 by family), H3_TPU_JOB (a script from
+# scripts/tpu/jobs/ to run instead of check.sh, e.g. a real-weights clip),
+# H3_TPU_SERVICE_ACCOUNT (the
 # VM's identity; default h3-rs-tpu-check@PROJECT when it exists, else the
 # project's default compute account). The VM deletes itself and uploads with
 # that account, so it needs tpu.nodes.delete (roles/tpu.admin) or
@@ -116,7 +118,13 @@ sa_flag=(); [[ -n "$sa" ]] && sa_flag=(--service-account="$sa") && echo "VM iden
 repo="$(git -C "$root" remote get-url origin)"
 [[ "$repo" =~ ^git@([^:]+):(.+)$ ]] && repo="https://${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 meta="h3-repo=$repo,h3-ref=$ref,h3-gcs=$gcs,h3-hours=$hours"
-filter='H3-TPU|^(machine|commit|plugin|pjrt|attr|client|memory|==|all |exit |test result)|FAIL|rel [0-9.e+-]+ +FAIL'
+files="startup-script=$root/scripts/tpu/gce-startup.sh"
+if [[ -n "${H3_TPU_JOB:-}" ]]; then
+  [[ -f "$H3_TPU_JOB" ]] || { echo "H3_TPU_JOB=$H3_TPU_JOB is not a file" >&2; exit 2; }
+  files="$files,h3-job=$(cd "$(dirname "$H3_TPU_JOB")" && pwd)/$(basename "$H3_TPU_JOB")"
+  echo "job: $H3_TPU_JOB"
+fi
+filter='^job |H3-TPU|^(machine|commit|plugin|pjrt|attr|client|memory|==|all |exit |test result)|FAIL|rel [0-9.e+-]+ +FAIL'
 
 if [[ "$machine" =~ ^v[0-9] ]]; then
   # A Cloud TPU API node: the VM deletes the node through the TPU API.
@@ -142,7 +150,7 @@ if [[ "$machine" =~ ^v[0-9] ]]; then
     ${prov[@]+"${prov[@]}"} \
     --scopes=https://www.googleapis.com/auth/cloud-platform ${sa_flag[@]+"${sa_flag[@]}"} \
     --metadata="$meta,h3-tpu-node=$name,h3-zone=$zone,h3-project=$project" \
-    --metadata-from-file=startup-script="$root/scripts/tpu/gce-startup.sh"
+    --metadata-from-file="$files"
 
   echo "created TPU node $name in $zone ($machine, ${H3_TPU_PROVISIONING:-SPOT}, $runtime, ref $ref); it deletes itself when done or after ${hours} h"
   echo "following $gcs/$name.log until H3-TPU-DONE (Ctrl-C stops following, not the VM)"
@@ -182,7 +190,7 @@ gcloud compute instances create "$name" \
   --maintenance-policy=TERMINATE \
   --scopes=cloud-platform ${sa_flag[@]+"${sa_flag[@]}"} \
   --metadata="$meta" \
-  --metadata-from-file=startup-script="$root/scripts/tpu/gce-startup.sh"
+  --metadata-from-file="$files"
 
 echo "created $name in $zone ($machine, ref $ref); it deletes itself when done or after ${hours} h"
 echo "following the serial console until H3-TPU-DONE (Ctrl-C stops following, not the VM)"

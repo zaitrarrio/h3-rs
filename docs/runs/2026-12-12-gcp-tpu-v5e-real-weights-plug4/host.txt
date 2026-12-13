@@ -1,0 +1,3 @@
+host     112 vCPU, 198 GB
+machine  v5litepod-4
+commit   10763cd
