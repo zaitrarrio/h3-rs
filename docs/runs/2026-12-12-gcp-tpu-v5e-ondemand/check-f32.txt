@@ -1,0 +1,212 @@
+tpu: tpu device 0 of 1 (PJRT 0.75, /opt/tpu/lib/python3.10/site-packages/libtpu/libtpu.so), f32 activations
+h3-tpu: `linear (NVFP4 W4A4 activation rounding)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
+h3-tpu: `linear (MXFP8 activation rounding)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
+h3-tpu: `attention_qk8 (INT8 Q·Kᵀ rounding)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
+h3-tpu: `attention_qk8 (FP8 P·V)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
+h3-tpu: `vsa_attention (8-bit recipes)` is not lowered to StableHLO yet and runs on the host reference (correct, slow; see docs/tpu.md)
+box_rows gather head-major, 2x2 boxes 2x3x5 of 4x9x11, width 5 rel 0.00e0  ok
+box_rows scatter head-major, 2x2 boxes 2x3x5 of 4x9x11, width 5 rel 0.00e0  ok
+box_rows scatter token-major, 2x2 boxes 2x3x5 of 4x9x11, width 5 rel 0.00e0  ok
+box_rows gather repeated box, 2x2 boxes 2x3x5 of 4x9x11, width 5 rel 0.00e0  ok
+box_rows gather head-major, 2x2 boxes 2x3x5 of 4x9x11, width 16 rel 0.00e0  ok
+box_rows scatter head-major, 2x2 boxes 2x3x5 of 4x9x11, width 16 rel 0.00e0  ok
+box_rows scatter token-major, 2x2 boxes 2x3x5 of 4x9x11, width 16 rel 0.00e0  ok
+box_rows gather repeated box, 2x2 boxes 2x3x5 of 4x9x11, width 16 rel 0.00e0  ok
+box_rows K/V gather 37 rows into 101 keys at 50, 3 heads, d 16 rel 0.00e0  ok
+box_rows K/V gather 37 rows into 101 keys at 50, 3 heads, d 32 rel 0.00e0  ok
+linear 1x8x4 None                                    rel 9.35e-8  ok
+linear 37x70x33 GeluTanh                             rel 2.21e-3  FAIL
+linear int8/70 37x70x33                              rel 2.23e-3  FAIL
+linear int4/70 37x70x33                              rel 1.97e-3  ok
+linear 130x96x200 GeluErf                            rel 1.84e-3  ok
+linear int8/96 130x96x200                            rel 1.89e-3  ok
+linear int4/96 130x96x200                            rel 2.22e-3  FAIL
+linear nvfp4 130x96x200                              rel 1.49e-3  ok
+linear nvfp4 first-high 130x96x200                   rel 1.49e-3  ok
+linear nvfp4 w4a4 130x96x200 GeluErf                 rel 1.47e-3  ok
+linear mxfp8 130x96x200 GeluErf                      rel 1.60e-7  ok
+linear mxfp8 no-bias 130x96x200                      rel 4.45e-8  ok
+linear 65x256x64 Silu                                rel 2.32e-3  FAIL
+linear int8/128 65x256x64                            rel 2.30e-3  FAIL
+linear int4/64 65x256x64                             rel 2.33e-3  FAIL
+linear nvfp4 65x256x64                               rel 1.62e-3  ok
+linear nvfp4 first-high 65x256x64                    rel 1.62e-3  ok
+linear nvfp4 w4a4 65x256x64 Silu                     rel 1.61e-3  ok
+linear mxfp8 65x256x64 Silu                          rel 1.22e-5  ok
+linear mxfp8 no-bias 65x256x64                       rel 6.80e-8  ok
+linear 300x96x260 None                               rel 1.99e-3  ok
+linear int8/96 300x96x260                            rel 1.94e-3  ok
+linear int4/96 300x96x260                            rel 2.09e-3  FAIL
+linear nvfp4 300x96x260                              rel 1.53e-3  ok
+linear nvfp4 first-high 300x96x260                   rel 1.53e-3  ok
+linear nvfp4 w4a4 300x96x260 None                    rel 1.31e-3  ok
+linear mxfp8 300x96x260 None                         rel 3.62e-8  ok
+linear mxfp8 no-bias 300x96x260                      rel 4.22e-8  ok
+linear 129x1536x130 None                             rel 2.39e-3  FAIL
+linear int8/128 129x1536x130                         rel 2.28e-3  FAIL
+linear int4/64 129x1536x130                          rel 2.07e-3  FAIL
+linear nvfp4 129x1536x130                            rel 1.54e-3  ok
+linear nvfp4 first-high 129x1536x130                 rel 1.54e-3  ok
+linear nvfp4 w4a4 129x1536x130 None                  rel 9.41e-4  ok
+linear mxfp8 129x1536x130 None                       rel 9.86e-8  ok
+linear mxfp8 no-bias 129x1536x130                    rel 9.91e-8  ok
+linear 1100x1536x200 GeluTanh                        rel 2.52e-3  FAIL
+linear int8/128 1100x1536x200                        rel 2.53e-3  FAIL
+linear int4/64 1100x1536x200                         rel 2.28e-3  FAIL
+linear nvfp4 1100x1536x200                           rel 1.92e-3  ok
+linear nvfp4 first-high 1100x1536x200                rel 1.92e-3  ok
+linear nvfp4 w4a4 1100x1536x200 GeluTanh             rel 1.18e-3  ok
+linear mxfp8 1100x1536x200 GeluTanh                  rel 2.71e-6  ok
+linear mxfp8 no-bias 1100x1536x200                   rel 1.35e-7  ok
+linear mxfp8 130x64x512 GeluTanh (split-able)        rel 9.32e-6  ok
+linear mxfp8 no-bias 130x64x512 (split-able)         rel 1.54e-5  ok
+linear mxfp8 1024x64x16384 first call (split-decided) rel 6.54e-8  ok
+linear mxfp8 1024x64x16384 second call == first      rel 0.00e0  ok
+linear_add 37x24x40                                  rel 2.51e-3  FAIL
+swiglu 19x48                                         rel 1.05e-5  ok
+rms_norm plain                                       rel 1.15e-7  ok
+rms_norm mod                                         rel 1.42e-7  ok
+residual_rms_norm table-gate                         rel 1.78e-7  ok
+residual_rms_norm vector-gate                        rel 1.48e-7  ok
+residual_rms_norm plain                              rel 9.19e-8  ok
+gate_residual table                                  rel 0.00e0  ok
+gate_residual vector                                 rel 0.00e0  ok
+layer_norm                                           rel 1.11e-7  ok
+layer_norm no-affine                                 rel 7.01e-8  ok
+head_split norm+rope                                 rel 1.32e-7  ok
+head_split no-affine norm full rope                  rel 1.42e-7  ok
+head_split plain                                     rel 0.00e0  ok
+attention h3 kv3 37x37 d16 causal=false              rel 3.23e-3  FAIL
+attention qk8 h3 kv3 37x37 d16 causal=false          rel 6.99e-3  FAIL
+attention qk8+pv8 h3 kv3 37x37 d16 causal=false      rel 0.00e0  ok
+attention h4 kv2 70x70 d32 causal=true               rel 2.60e-3  FAIL
+attention qk8 h4 kv2 70x70 d32 causal=true           rel 2.66e-3  FAIL
+attention qk8+pv8 h4 kv2 70x102 d32 causal=true      rel 0.00e0  ok
+attention h2 kv2 130x65 d64 causal=false             rel 4.26e-3  FAIL
+attention qk8 h2 kv2 130x65 d64 causal=false         rel 3.60e-3  FAIL
+attention qk8+pv8 h2 kv2 130x65 d64 causal=false     rel 0.00e0  ok
+attention h2 kv1 33x33 d128 causal=true              rel 2.86e-3  FAIL
+attention qk8 h2 kv1 33x33 d128 causal=true          rel 2.12e-3  FAIL
+attention qk8+pv8 h2 kv1 33x65 d128 causal=true      rel 0.00e0  ok
+vsa tile64 d32 gate                                  rel 3.01e-3  FAIL
+vsa tile64 d32 no-gate                               rel 3.10e-3  FAIL
+vsa tile64 d32 qk8 gate                              rel 0.00e0  ok
+vsa tile64 d32 qk8 no-gate                           rel 0.00e0  ok
+vsa tile64 d32 qk8+pv8 gate                          rel 0.00e0  ok
+vsa tile64 d32 qk8+pv8 no-gate                       rel 0.00e0  ok
+vsa tile64 d32 dense-plan gate                       rel 3.67e-3  FAIL
+vsa tile64 d32 dense-plan no-gate                    rel 3.99e-3  FAIL
+vsa tile64 d32 dense-plan qk8 gate                   rel 0.00e0  ok
+vsa tile64 d32 dense-plan qk8+pv8 gate               rel 0.00e0  ok
+vsa tile64 d32 dense-plan qk8+pv8 no-gate            rel 0.00e0  ok
+vsa tile128 d64 gate                                 rel 2.08e-3  FAIL
+vsa tile128 d64 no-gate                              rel 3.50e-3  FAIL
+vsa tile128 d64 qk8 gate                             rel 0.00e0  ok
+vsa tile128 d64 qk8 no-gate                          rel 0.00e0  ok
+vsa tile128 d64 qk8+pv8 gate                         rel 0.00e0  ok
+vsa tile128 d64 qk8+pv8 no-gate                      rel 0.00e0  ok
+vsa tile128 d64 dense-plan gate                      rel 2.09e-3  FAIL
+vsa tile128 d64 dense-plan no-gate                   rel 4.18e-3  FAIL
+vsa tile128 d64 dense-plan qk8 gate                  rel 0.00e0  ok
+vsa tile128 d64 dense-plan qk8+pv8 gate              rel 0.00e0  ok
+vsa tile128 d64 dense-plan qk8+pv8 no-gate           rel 0.00e0  ok
+vsa tile64 d128 gate                                 rel 3.56e-3  FAIL
+vsa tile64 d128 no-gate                              rel 3.88e-3  FAIL
+vsa tile64 d128 qk8 gate                             rel 0.00e0  ok
+vsa tile64 d128 qk8 no-gate                          rel 0.00e0  ok
+vsa tile64 d128 qk8+pv8 gate                         rel 0.00e0  ok
+vsa tile64 d128 qk8+pv8 no-gate                      rel 0.00e0  ok
+vsa tile64 d128 dense-plan gate                      rel 3.65e-3  FAIL
+vsa tile64 d128 dense-plan no-gate                   rel 6.43e-3  FAIL
+vsa tile64 d128 dense-plan qk8 gate                  rel 0.00e0  ok
+vsa tile64 d128 dense-plan qk8+pv8 gate              rel 0.00e0  ok
+vsa tile64 d128 dense-plan qk8+pv8 no-gate           rel 0.00e0  ok
+patchify 1x2x2                                       rel 0.00e0  ok
+patchify 1x1x1                                       rel 0.00e0  ok
+unpatchify                                           rel 0.00e0  ok
+unpatchify 4x16x16                                   rel 0.00e0  ok
+flow euler                                           rel 0.00e0  ok
+flow renoise                                         rel 0.00e0  ok
+flow terminal                                        rel 0.00e0  ok
+axpby                                                rel 0.00e0  ok
+channel_affine                                       rel 0.00e0  ok
+conv2d 2x5+5->7 6x9 up=false k3 ep1                  rel 2.50e-3  FAIL
+conv2d 3x6+0->8 5x7 up=true k3 ep0                   rel 2.22e-3  FAIL
+conv2d 2x4+0->12 6x6 up=false k1 ep0                 rel 1.13e-3  ok
+conv2d 1x3+0->3 17x33 up=false k3 ep2                rel 1.31e-3  ok
+conv2d 2x3+0->64 9x13 up=false k3 ep3                rel 2.07e-3  FAIL
+conv2d 1x64+0->48 10x12 up=false k3 ep3              rel 2.53e-3  FAIL
+conv3d causal reflect                                rel 2.24e-3  FAIL
+conv3d same add                                      rel 3.29e-3  FAIL
+conv3d strided downsampler                           rel 2.33e-3  FAIL
+conv3d depthwise temporal                            rel 1.72e-3  ok
+conv3d 1x1x1                                         rel 1.77e-3  ok
+conv3d causal zero relu                              rel 1.91e-3  ok
+conv1d dilated                                       rel 1.99e-3  ok
+conv1d strided                                       rel 2.28e-3  FAIL
+conv1d depthwise stride2                             rel 2.75e-3  FAIL
+conv1d 1x1 add                                       rel 1.36e-3  ok
+replicate_pad1d                                      rel 0.00e0  ok
+conv_transpose1d                                     rel 2.03e-3  FAIL
+conv_transpose1d depthwise                           rel 2.98e-3  FAIL
+snake alpha                                          rel 6.06e-8  ok
+snake beta                                           rel 5.54e-6  ok
+group_norm per-frame silu                            rel 1.50e-5  ok
+group_norm volume                                    rel 1.55e-7  ok
+trilinear up                                         rel 0.00e0  ok
+trilinear same-t                                     rel 0.00e0  ok
+pixel_shuffle                                        rel 0.00e0  ok
+tanh_clamp                                           rel 4.45e-5  ok
+clamp                                                rel 0.00e0  ok
+dit tiny Dense { qk8: false, pv8: false } native     rel 3.04e-3  FAIL
+dit tiny Dense { qk8: false, pv8: false } native streamed rel 3.04e-3  FAIL
+dit tiny Dense { qk8: false, pv8: false } native streamed == resident rel 0.00e0  ok
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: false, pv8: false } native rel 3.05e-3  FAIL
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: false, pv8: false } native streamed rel 3.05e-3  FAIL
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: false, pv8: false } native streamed == resident rel 0.00e0  ok
+dit tiny Dense { qk8: false, pv8: false } int8       rel 2.94e-3  FAIL
+dit tiny Dense { qk8: false, pv8: false } int8 streamed rel 2.94e-3  FAIL
+dit tiny Dense { qk8: false, pv8: false } int8 streamed == resident rel 0.00e0  ok
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: false, pv8: false } int8 rel 2.77e-3  FAIL
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: false, pv8: false } int8 streamed rel 2.77e-3  FAIL
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: false, pv8: false } int8 streamed == resident rel 0.00e0  ok
+dit tiny Dense { qk8: false, pv8: false } int4-hqq-g32 rel 3.10e-3  FAIL
+dit tiny Dense { qk8: false, pv8: false } int4-hqq-g32 streamed rel 3.10e-3  FAIL
+dit tiny Dense { qk8: false, pv8: false } int4-hqq-g32 streamed == resident rel 0.00e0  ok
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: false, pv8: false } int4-hqq-g32 rel 3.19e-3  FAIL
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: false, pv8: false } int4-hqq-g32 streamed rel 3.19e-3  FAIL
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: false, pv8: false } int4-hqq-g32 streamed == resident rel 0.00e0  ok
+dit tiny native + LoRA branch                        rel 3.20e-3  FAIL
+dit tiny native + LoRA branch streamed == resident   rel 0.00e0  ok
+dit tiny mxfp8 + LoRA branch                         rel 3.20e-3  FAIL
+dit tiny mxfp8 + LoRA branch streamed == resident    rel 0.00e0  ok
+dit tiny LoRA branch == merge (CPU, f32)             rel 1.70e-7  ok
+dit tiny LoRA changes the forward (CPU)              rel 2.46e-1  ok
+dit tiny native + two stacked LoRA branches          rel 3.80e-3  FAIL
+dit tiny two stacked LoRA branches == merge (CPU, f32) rel 1.80e-7  ok
+dit tiny second LoRA changes the forward (CPU)       rel 3.74e-1  ok
+chunked sampler tiny (LongLive-H3)                   rel 1.93e-3  ok
+chunked sampler tiny memory pictures (sink layout, keep mask) rel 1.74e-3  ok
+chunked sampler tiny streamed                        rel 1.93e-3  ok
+chunked sampler tiny streamed == resident            rel 0.00e0  ok
+chunked sampler tiny qk8                             rel 1.73e-3  ok
+chunked sampler tiny qk8+pv8                         rel 1.71e-3  ok
+dit tiny Dense { qk8: true, pv8: false } native      rel 3.11e-3  FAIL
+dit tiny Dense { qk8: true, pv8: false } native streamed rel 3.11e-3  FAIL
+dit tiny Dense { qk8: true, pv8: false } native streamed == resident rel 0.00e0  ok
+dit tiny Dense { qk8: true, pv8: true } native       rel 3.45e-3  FAIL
+dit tiny Dense { qk8: true, pv8: true } native streamed rel 3.45e-3  FAIL
+dit tiny Dense { qk8: true, pv8: true } native streamed == resident rel 0.00e0  ok
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: true, pv8: false } native rel 3.11e-3  FAIL
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: true, pv8: false } native streamed rel 3.11e-3  FAIL
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: true, pv8: false } native streamed == resident rel 0.00e0  ok
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: true, pv8: true } native rel 3.45e-3  FAIL
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: true, pv8: true } native streamed rel 3.45e-3  FAIL
+dit tiny Vsa { sparsity: 0.5, tile: 64, ref_sparsity: 0.5, qk8: true, pv8: true } native streamed == resident rel 0.00e0  ok
+video vae tiny encode+decode                         rel 4.65e-3  FAIL
+fast vae tiny decode 7x5x7 (windows, globals, shifts) rel 8.89e-3  FAIL
+audio vae tiny encode+decode                         rel 2.60e-3  FAIL
+taeh3 tiny                                           rel 3.36e-3  FAIL
+upscaler tiny                                        rel 6.11e-3  FAIL
+esrgan tiny x2 network                               rel 2.92e-3  FAIL
+Error: 74 of 205 checks failed (tolerance 2e-3)

@@ -1,0 +1,11 @@
+   Compiling h3-tpu v0.1.0 (/opt/h3-rs/crates/h3-tpu)
+    Finished `release` profile [optimized] target(s) in 0.79s
+     Running tests/parity.rs (target/release/build/h3-tpu/79137b8a612fbab7/out/parity-79137b8a612fbab7)
+
+running 1 test
+tpu: tpu device 0 of 1 (PJRT 0.75, /opt/tpu/lib/python3.10/site-packages/libtpu/libtpu.so), bf16 activations: video 5.11e-3 audio 5.80e-3 (tolerance 3e-2)
+test torch_parity_dit ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.58s
+
+exit 0

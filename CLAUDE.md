@@ -2,9 +2,10 @@
 
 State and invariants only; the reasoning is in `docs/design.md`.
 
-- One op vocabulary (`h3_core::Backend`), four implementations. A new op
-  means: CPU reference, WGSL kernel, CUDA kernel, MSL kernel, and a case in
-  `h3-model/src/check.rs`, all in the same change.
+- One op vocabulary (`h3_core::Backend`), five implementations. A new op
+  means: CPU reference, WGSL kernel, CUDA kernel, MSL kernel, StableHLO
+  lowering (`h3-tpu`), and a case in `h3-model/src/check.rs`, all in the
+  same change.
 - The CPU backend is ground truth. GPU code is trusted only after
   `h3 check --backend <b>` passes on that hardware. Both pass on an RTX
   A6000 (driver 570.195.03): CUDA 90/90 at 3e-2, WebGPU 90/90 at 1e-2
@@ -23,6 +24,77 @@ State and invariants only; the reasoning is in `docs/design.md`.
   chunks under the GPU watchdog (`H3_METAL_ATTN_WORK`, `H3_METAL_BATCH`,
   `H3_METAL_ATTN_V1=1`). Not yet on Apple Silicon hardware
   (`docs/nomac-test.md`): Auto never picks Metal; it is explicit-only.
+- Google TPU (`crates/h3-tpu`, `--backend tpu`, `--features tpu`,
+  `docs/tpu.md`): a TPU is programmed only through XLA, so the backend is a
+  StableHLO text emitter (`hlo.rs`, generic op form) plus a PJRT C API client
+  (`pjrt/`, `sys.rs` is vendored bindgen output of `pjrt_c_api.h` 0.120;
+  the header must be at least the plugin's version), one program per op and
+  shape with offsets as runtime scalars, buffers swapped functionally and
+  donated when uniquely held. bf16 activations and weights by default on a
+  `tpu` platform (`H3_TPU_PRECISION`), attention's dots in f32, attention
+  chunked over query rows (`H3_TPU_ATTN_MB`). **On a TPU**: an on-demand
+  `v5litepod-1` (v5e) in us-south1-a, pip `libtpu` at PJRT 0.75: `h3 check
+  --backend tpu` 205 / 205 in every `check.sh` pass (bf16 at 3e-2, plain /
+  `H3_TPU_SYNC` / `H3_TPU_NO_DONATE` / `H3_TPU_ATTN_ROWS=5`; f32 at 2e-3,
+  worst 4.5e-5) and torch parity in bf16 (5.1e-3 / 5.8e-3)
+  (`docs/runs/2026-12-12-gcp-tpu-v5e-ondemand-highest`); a spot `v6e-1`
+  (Trillium) passed bf16 205 / 205 before preemption
+  (`…-gcp-us-east1d-v6e-spot-tpu`). f32 products carry `precision_config =
+  HIGHEST` (`hlo.rs`, `precision`): a TPU's default multiplies f32 in one
+  bf16 pass, which failed 74 f32 checks at 2–9e-3
+  (`…-gcp-tpu-v5e-ondemand`) and the bridge's CPU client never shows. **Real
+  weights once**: `h3-plug4` 480p from the public HF trees, `--weights bf16
+  --stream-blocks --embeds` (prompt encoded on the TPU), one chip of an
+  on-demand `v5litepod-4`: a clean clip with audio, 674 s of `generate`
+  (denoise 85 s then ~32 s a step; 387 s of it XLA compiling 265 programs,
+  the audio decoder 270 s of that), 117 GB host peak
+  (`docs/runs/2026-12-12-gcp-tpu-v5e-real-weights-plug4`; the job is
+  `scripts/tpu/jobs/plug4-draft.sh`, `H3_TPU_JOB`). On a spot `v6e-1`
+  (Trillium, the H100-class chip with quota here), the same job at 480p and
+  768p (`jobs/plug4-480p-768p.sh`): two clean clips; a steady forward
+  20.6 s at 480p and ~144 s at 768p (4 forwards 147 / 645 s with the
+  first's compilation), XLA compiling 549–557 s of each run, 116 GB host
+  peak; a v6e is only 1.55× a v5e at 480p, so the step is not compute-bound
+  (synchronous streaming, one program per op, attention's f32 `HIGHEST`
+  dots at 768p), ~20× behind the Server Edition's 7.0 s
+  (`docs/runs/2026-12-13-gcp-tpu-v6e-real-weights-plug4`). Jobs take
+  weights from a mirror in the bucket when it has them
+  (`gs://fastvideo-fast-video-517513/weights/`, 147 GB + the prompt's
+  embedding; Hugging Face's CDN 429s repeated unauthenticated pulls) and
+  stream `generate`'s stage lines into the log; spot v6e-1 is preempted
+  within minutes more often than not (four of five nodes). Not yet on a TPU: f32
+  parity, v5p / TPU7x, more than one device, a compile cache,
+  any tuned speed. Through the bridge:
+  205 / 205 checks (f32 at 2e-3, bf16 at 3e-2) and the torch DiT fixture (5.8e-7
+  f32) on jaxlib's XLA CPU client through `scripts/tpu/xla_bridge.py`
+  (`H3_TPU_BRIDGE`, CI job `tpu`, `task test:tpu`;
+  `docs/runs/2026-12-12-sandbox-xla-bridge-tpu`); `libtpu` 0.0.54 opens and
+  reports PJRT 0.119 but its `Plugin_Initialize` does not return off a TPU
+  VM. Explicit
+  only: Auto never picks it. VSA is masked dense attention: the coarse
+  stage (tile means, per-region top-k with ties to the lower tile, pooled
+  branch) and the masked fine stage both on the device, at a dense layer's
+  cost. The 8-bit recipes (`attention_qk8`, VSA with `qk8` / `pv8`, the
+  MXFP8 / NVFP4-W4A4 activation rounding of `linear`) run on the host
+  reference (`Tpu::host_ops`, a warning per op): weights `bf16` there. One
+  device per process (`H3_TPU_DEVICE=n`, unrun). On Google Cloud:
+  `scripts/tpu/gce-run.sh ZONE TYPE [REF]` (a self-deleting VM; TYPE a
+  Compute Engine machine type, `ct5p-hightpu-4t`, or a TPU API accelerator
+  type, `v6e-1`, spot) and `scripts/tpu/hunt.sh` (zones in order until one
+  has capacity), or `scripts/tpu/check.sh` on a VM (`task tpu:check`).
+  Project `fast-video-517513`: the two front doors have separate offers
+  and quotas (us-south1 has v6e only through the TPU API; v5p / TPU7x
+  quota 0, v6e / v5e 16 chips per zone); its default compute account has
+  no roles, so VMs run as `h3-rs-tpu-check@` (TPU admin, object user on
+  `gs://fastvideo-fast-video-517513`, where results go); the TPU API needs
+  the full scope URL, has no max-run-duration (the VM arms its own delete)
+  and no serial console (the log streams to the bucket); the VM clones over
+  HTTPS. Capacity on 2026-12-12: spot v6e only in us-east1-d; on-demand
+  v6e nowhere in the US (no capacity, quota 0, or "no permission" in
+  us-east1-d / us-central1-b); on-demand v5e in us-south1-a. The TPU API boot disk is a fixed 100 GB: a
+  real-weights job keeps the weights in a tmpfs (encoder first, deleted
+  after encoding), so it needs ≥ 176 GB of host RAM (`v5litepod-4`,
+  `v6e-1`; not `v5litepod-1`, 48 GB).
 - No speed claim without a measurement on named hardware (card, driver,
   power limit) recorded under `docs/runs/`. 1344×768×124, VSA 0.8, per
   block / per real FastH3-V2 forward: RTX A6000 470 ms / 25.1 s (int8), L40S

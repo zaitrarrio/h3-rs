@@ -12,6 +12,7 @@ h3-cuda = { version = "0.1.0", path = "../h3-cuda", optional = true, default-fea
 h3-model = { version = "0.1.0", path = "../h3-model" }
 h3-text = { version = "0.1.0", path = "../h3-text" }
 h3-metal = { version = "0.1.0", path = "../h3-metal", optional = true }
+h3-tpu = { version = "0.1.0", path = "../h3-tpu", optional = true }
 h3-wgpu = { version = "0.1.0", path = "../h3-wgpu", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 safetensors = "0.8.0"
@@ -27,6 +28,9 @@ default = ["wgpu"]
 # compiles on Linux as a stub that always reports unavailable, so the
 # feature is safe to enable anywhere, but it only runs on Apple Silicon.
 metal = ["dep:h3-metal"]
+# `tpu` is the Google TPU backend: StableHLO through a PJRT plugin loaded at
+# run time (`libtpu.so` on a TPU VM), so it compiles anywhere.
+tpu = ["dep:h3-tpu"]
 wgpu = ["dep:h3-wgpu"]
 # `cuda` binds cudarc to CUDA 12.8 (the nvidia/cuda:12.8 runtime images),
 # `cuda-13` to CUDA 13 (fastvideo-rs's serve image, fastvideo-studio); the

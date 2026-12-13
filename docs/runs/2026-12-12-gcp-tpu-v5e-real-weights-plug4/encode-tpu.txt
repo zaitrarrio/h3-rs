@@ -1,0 +1,4 @@
+text encoder: Stream, Bf16, opened in 0.2s
+qwen3-vl opened in 0.2s on tpu: tpu device 0 of 4 (PJRT 0.75, /opt/tpu/lib/python3.10/site-packages/libtpu/libtpu.so), bf16 activations
+01-a-red-fox-trots-through-fresh-snow-in-a.safetensors (46 tokens, 11.4s): A red fox trots through fresh snow in a birch forest at dawn, its breath steaming, low golden sunlight, shallow depth of field; snow crunches softly under its paws and a distant woodpecker taps.
+gallery: /w/embeds/gallery.json

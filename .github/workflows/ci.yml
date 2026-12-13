@@ -12,6 +12,10 @@
 #           kernels are NVRTC-compiled for sm_80 / 89 / 100 / 120. The job
 #           fails if the test skipped (NVRTC not loadable) rather than passing
 #           vacuously.
+#   tpu     cargo test -p h3-tpu on jaxlib's XLA CPU client: the StableHLO the
+#           TPU backend emits, compiled and run by XLA (the conformance suite
+#           and the PyTorch DiT fixture, f32 then bf16). Not a TPU: it holds
+#           the lowering, not libtpu.
 #   site    web/build.py assembles the Pages tree from the two pages.
 #
 # No speed numbers come from here: CLAUDE.md's rule is a named card, and
@@ -48,6 +52,8 @@ jobs:
         run: cargo check --workspace --all-targets --locked
       - name: cargo check (the CUDA build of the h3 binary)
         run: cargo check -p h3-cli --no-default-features --features cuda --locked
+      - name: cargo check (the TPU build of the h3 binary)
+        run: cargo check -p h3-cli --no-default-features --features tpu --locked
 
       - name: the cuda-13 binary has the CUDA backend compiled in
         # A build with only `cuda-13` once compiled the backend out (the cfg
@@ -107,6 +113,34 @@ jobs:
             echo 'libnvrtc was not loadable: the compile test skipped'; exit 1
           fi
           grep -E 'kernels_compile_for_ampere_ada_and_blackwell .* ok' cuda.log
+
+  tpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tpu
+      - name: jaxlib's XLA CPU client (the stand-in for a PJRT plugin)
+        run: |
+          python3 -m venv .jax
+          .jax/bin/pip install -q "jax==0.12.1" "jaxlib==0.12.1"
+          echo "H3_TPU_BRIDGE=$PWD/.jax/bin/python3 $PWD/scripts/tpu/xla_bridge.py" >> "$GITHUB_ENV"
+      - name: cargo test -p h3-tpu (f32 activations, 2e-3)
+        run: cargo test -p h3-tpu --release --locked -- --nocapture 2>&1 | tee tpu-f32.log
+      - name: cargo test -p h3-tpu (bf16 activations, 3e-2)
+        run: H3_TPU_PRECISION=bf16 cargo test -p h3-tpu --release --locked -- --nocapture 2>&1 | tee tpu-bf16.log
+      - name: the suites ran, they did not skip
+        run: |
+          for f in tpu-f32.log tpu-bf16.log; do
+            if grep -q 'skipping: set H3_TPU_PLUGIN' "$f"; then
+              echo "$f: the backend did not open and the tests skipped"; exit 1
+            fi
+            grep -E 'tpu_matches_cpu_reference \.\.\. ok' "$f"
+            grep -E 'torch_parity_dit \.\.\. ok' "$f"
+          done
 
   site:
     runs-on: ubuntu-24.04

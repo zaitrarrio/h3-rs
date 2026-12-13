@@ -1,0 +1,88 @@
+host     44 vCPU, 181 GB
+machine  v6e-1
+commit   4fbf6fc
+job 04:11:35 build
+   Compiling h3-cli v0.1.0 (/opt/h3-rs/crates/h3-cli)
+    Finished `release` profile [optimized] target(s) in 32.75s
+job 04:12:08 tools
+job 04:12:52 weights mirror: gs://fastvideo-fast-video-517513/weights
+job 04:12:55 embedding from the mirror (embeds/plug4-draft-d9e230406c1e5a2e.safetensors); the text encoder is not fetched
+job 04:12:57 mirror: MiniMaxAI/MiniMax-H3 tokenizer
+job 04:12:59 mirror: MiniMaxAI/MiniMax-H3 processor
+job 04:13:01 mirror: MiniMaxAI/MiniMax-H3 model_index.json
+job 04:13:03 mirror: MiniMaxAI/MiniMax-H3 scheduler
+job 04:13:05 mirror: MiniMaxAI/MiniMax-H3 audio_scheduler
+job 04:13:05 fetched MiniMaxAI/MiniMax-H3 tokenizer/* processor/* model_index.json scheduler/* audio_scheduler/* into /w/h3-base: 22M in 10 s
+job 04:13:06 DiT, VAEs, adapter
+job 04:13:22 mirror: MiniMaxAI/MiniMax-H3 transformer
+job 04:13:28 mirror: MiniMaxAI/MiniMax-H3 vae
+job 04:13:31 mirror: MiniMaxAI/MiniMax-H3 audio_vae
+job 04:13:31 fetched MiniMaxAI/MiniMax-H3 transformer/* vae/* audio_vae/* into /w/h3-base: 73G in 25 s
+job 04:13:34 mirror: Efficient-Large-Model/LongLive-Plug-MiniMax-H3-few-step generator_lora.pt
+job 04:13:36 mirror: Efficient-Large-Model/LongLive-Plug-MiniMax-H3-few-step EXPORT_VALIDATION.json
+job 04:13:36 fetched Efficient-Large-Model/LongLive-Plug-MiniMax-H3-few-step generator_lora.pt EXPORT_VALIDATION.json into /w/plug4: 2.6G in 5 s
+job mem Mem:             172           2          88          74          81          94
+job 04:13:41 generate 480p
+tpu: tpu device 0 of 1 (PJRT 0.75, /opt/tpu/lib/python3.10/site-packages/libtpu/libtpu.so), bf16 activations
+load 62.3s
+prompt: 46 rows in 0.0s
+tpu: 0 programs compiled in 0.0 s
+tpu: 38 programs compiled in 5.8 s
+step 1/4 83.08s
+step 2/4 23.14s
+step 3/4 20.50s
+step 4/4 20.68s
+tpu: 84 programs compiled in 71.9 s
+tpu: 109 programs compiled in 133.8 s
+tpu: 109 programs compiled in 133.8 s
+tpu: 109 programs compiled in 133.8 s
+tpu: 109 programs compiled in 133.8 s
+tpu: 109 programs compiled in 133.8 s
+tpu: 109 programs compiled in 133.8 s
+tpu: 109 programs compiled in 133.8 s
+tpu: 109 programs compiled in 133.8 s
+tpu: 265 programs compiled in 549.3 s
+run 0: total 684.81s  prepare 5.53s  adaln 46.20s  denoise 147.40s (["83.08", "23.14", "20.50", "20.68"])  decode 69.58s  audio 416.02s
+tpu: 265 programs compiled in 549.3 s
+wrote docs/runs/2026-12-13-h3-rs-tpu-check-1213-0407-tpu-job/draft-480p.y4m (124 frames 832x480) and docs/runs/2026-12-13-h3-rs-tpu-check-1213-0407-tpu-job/draft-480p.wav
+job 04:26:17 generate 480p ok in 756 s
+	Maximum resident set size (kbytes): 116267420
+job 04:26:17 generate 768p
+tpu: tpu device 0 of 1 (PJRT 0.75, /opt/tpu/lib/python3.10/site-packages/libtpu/libtpu.so), bf16 activations
+load 62.6s
+prompt: 46 rows in 0.0s
+tpu: 0 programs compiled in 0.0 s
+tpu: 38 programs compiled in 5.7 s
+step 1/4 211.23s
+step 2/4 146.28s
+step 3/4 143.40s
+step 4/4 143.72s
+tpu: 84 programs compiled in 77.3 s
+tpu: 109 programs compiled in 139.5 s
+tpu: 109 programs compiled in 139.5 s
+tpu: 109 programs compiled in 139.5 s
+tpu: 109 programs compiled in 139.5 s
+tpu: 109 programs compiled in 139.5 s
+tpu: 109 programs compiled in 139.5 s
+tpu: 109 programs compiled in 139.5 s
+tpu: 109 programs compiled in 139.5 s
+tpu: 265 programs compiled in 556.7 s
+run 0: total 1194.48s  prepare 5.51s  adaln 46.17s  denoise 644.63s (["211.23", "146.28", "143.40", "143.72"])  decode 80.33s  audio 417.70s
+tpu: 265 programs compiled in 556.7 s
+wrote docs/runs/2026-12-13-h3-rs-tpu-check-1213-0407-tpu-job/draft-768p.y4m (124 frames 1344x768) and docs/runs/2026-12-13-h3-rs-tpu-check-1213-0407-tpu-job/draft-768p.wav
+job 04:47:24 generate 768p ok in 1267 s
+	Maximum resident set size (kbytes): 116551620
+job 04:47:25 done in 2150 s
+total 6120
+drwxr-xr-x  2 root root    4096 Dec 13 04:47 .
+drwxr-xr-x 47 root root    4096 Dec 13 04:11 ..
+-rw-r--r--  1 root root      82 Dec 13 04:13 convert.txt
+-rw-r--r--  1 root root   43456 Dec 13 04:26 draft-480p-strip.jpg
+-rw-r--r--  1 root root 1822637 Dec 13 04:26 draft-480p.mp4
+-rw-r--r--  1 root root  662444 Dec 13 04:26 draft-480p.wav
+-rw-r--r--  1 root root   52163 Dec 13 04:47 draft-768p-strip.jpg
+-rw-r--r--  1 root root 2991630 Dec 13 04:47 draft-768p.mp4
+-rw-r--r--  1 root root  662444 Dec 13 04:47 draft-768p.wav
+-rw-r--r--  1 root root    2682 Dec 13 04:26 generate-480p.txt
+-rw-r--r--  1 root root    2692 Dec 13 04:47 generate-768p.txt
+-rw-r--r--  1 root root      57 Dec 13 04:11 host.txt
