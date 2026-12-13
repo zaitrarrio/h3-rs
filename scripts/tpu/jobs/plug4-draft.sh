@@ -133,12 +133,16 @@ for tier in ${H3_JOB_TIERS:-480p 288p}; do
   log "generate $tier"
   s=$SECONDS
   timer=(); [[ -x /usr/bin/time ]] && timer=(/usr/bin/time -v)
-  if ${timer[@]+"${timer[@]}"} $h3 generate --backend tpu --variant h3-plug4 \
+  # The stage lines go to the job log as they are printed: a preempted spot
+  # node then still leaves its load and step times in the bucket.
+  ${timer[@]+"${timer[@]}"} $h3 generate --backend tpu --variant h3-plug4 \
       --model-dir "$base" --variant-dir "$plug" --embeds "$embeds" \
       --weights bf16 --stream-blocks --tier "$tier" --seed 7 \
-      --out "$OUT/draft-$tier.y4m" > "$OUT/generate-$tier.txt" 2>&1; then
+      --out "$OUT/draft-$tier.y4m" 2>&1 | tee "$OUT/generate-$tier.txt" \
+    | grep --line-buffered -E '^(tpu:|load|prompt|step|run 0|wrote)'
+  if (( PIPESTATUS[0] == 0 )); then
     log "generate $tier ok in $((SECONDS - s)) s"
-    grep -E '^(load|prompt|step|run 0|wrote)|Maximum resident' "$OUT/generate-$tier.txt"
+    grep -E 'Maximum resident' "$OUT/generate-$tier.txt"
     if command -v ffmpeg >/dev/null; then
       ffmpeg -loglevel error -y -i "$OUT/draft-$tier.y4m" -i "$OUT/draft-$tier.wav" \
         -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac "$OUT/draft-$tier.mp4" \
