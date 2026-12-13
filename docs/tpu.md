@@ -188,7 +188,10 @@ until one has capacity (US v6e-1 first by default). TYPE is either
 `H3_TPU_HOURS` (whole hours, default 4) is the hard stop; the check gets it
 less 10 minutes so the results upload first. Results go to
 `gs://fastvideo/h3-rs/tpu-check/`, or `gs://fastvideo-<project>/…` when that
-name is not the account's (`H3_TPU_GCS` names another place). The VM runs
+name is not the account's (`H3_TPU_GCS` names another place). The launcher
+authenticates as the active gcloud account or with a service account JSON
+key (`H3_TPU_SA_KEY=key.json`, activated in a throwaway gcloud
+configuration; the roles are in the script's header). The VM runs
 as `h3-rs-tpu-check@<project>` when that account exists
 (`H3_TPU_SERVICE_ACCOUNT`), and needs `roles/tpu.admin` (or
 `compute.instances.delete`) on the project and `roles/storage.objectUser`

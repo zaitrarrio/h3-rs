@@ -6,3 +6,7 @@
 /.task
 /.nvrtc
 /node_modules
+
+# Google Cloud service account keys (scripts/tpu/gce-run.sh)
+*.sa.json
+sa-key*.json

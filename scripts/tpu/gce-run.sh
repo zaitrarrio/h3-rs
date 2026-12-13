@@ -23,6 +23,21 @@
 # H3_TPU_GCS=gs://bucket/prefix names another place, H3_TPU_GCS=none keeps
 # nothing (the serial console still carries every file).
 #
+# Authentication: the active gcloud account, or a service account JSON key:
+#
+#   H3_TPU_SA_KEY=/path/key.json scripts/tpu/gce-run.sh us-south1-a v5litepod-1
+#
+# (GOOGLE_APPLICATION_CREDENTIALS is read the same way.) The key is activated
+# in a private gcloud configuration directory that is removed on exit, so the
+# caller's own gcloud login and project are untouched, and the project
+# defaults to the key's project_id (H3_TPU_PROJECT overrides either way). The
+# launching account needs roles/tpu.admin (TPU API nodes) or
+# roles/compute.instanceAdmin.v1 (Compute Engine VMs), roles/iam.serviceAccountUser
+# on the VM's identity, and roles/storage.admin to create the results bucket
+# (roles/storage.objectUser on an existing one is enough). Never commit a key:
+# *.sa.json and sa-key*.json are git-ignored. scripts/tpu/hunt.sh passes the
+# variable through.
+#
 # Other environment: H3_TPU_HOURS (default 4) for the hard stop, H3_TPU_IMAGE /
 # H3_TPU_IMAGE_PROJECT, H3_TPU_PROVISIONING (Compute Engine: FLEX_START by
 # default, STANDARD for on-demand quota; TPU API: SPOT by default, preemptible,
@@ -48,8 +63,24 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 name="h3-rs-tpu-check-$(date -u +%m%d-%H%M)"
 hours="${H3_TPU_HOURS:-4}"
 [[ "$hours" =~ ^[1-9][0-9]*$ ]] || { echo "H3_TPU_HOURS is a whole number of hours" >&2; exit 2; }
-project="$(gcloud config get-value project 2>/dev/null)"
-[[ -n "$project" && "$project" != "(unset)" ]] || { echo "no gcloud project: gcloud config set project PROJECT" >&2; exit 2; }
+key="${H3_TPU_SA_KEY:-${GOOGLE_APPLICATION_CREDENTIALS:-}}"
+if [[ -n "$key" ]]; then
+  [[ -f "$key" ]] || { echo "service account key not found: $key" >&2; exit 2; }
+  # A private gcloud configuration: nothing of the caller's login changes, and
+  # an access token in the environment must not shadow the key.
+  CLOUDSDK_CONFIG="$(mktemp -d)"; export CLOUDSDK_CONFIG
+  trap 'rm -rf "$CLOUDSDK_CONFIG"' EXIT
+  unset CLOUDSDK_AUTH_ACCESS_TOKEN
+  gcloud auth activate-service-account --key-file="$key" --quiet >/dev/null 2>&1 \
+    || { echo "gcloud could not activate the service account key $key" >&2; exit 2; }
+  key_project="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("project_id",""))' "$key")"
+  project="${H3_TPU_PROJECT:-$key_project}"
+  echo "authenticated as $(gcloud config get-value account 2>/dev/null)"
+else
+  project="${H3_TPU_PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
+fi
+[[ -n "$project" && "$project" != "(unset)" ]] || { echo "no project: set H3_TPU_PROJECT or gcloud config set project PROJECT" >&2; exit 2; }
+export CLOUDSDK_CORE_PROJECT="$project"
 
 # Where the results go. A bucket this account can read is used as it is; a
 # missing one is created; a name someone else owns falls back to a project one.
