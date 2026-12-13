@@ -11,7 +11,8 @@
 # peak with the streamed blocks' host copy, which needs a host with ≥ 176 GB
 # (v6e-1, v5litepod-4 and up). Everything comes from public Hugging Face
 # repos. H3_JOB_TIERS (default "480p 288p") are tried in order until one
-# writes a clip.
+# writes a clip; with H3_JOB_ALL_TIERS=1 every tier is rendered (each in its
+# own process, so each pays its own XLA compilation).
 set -uo pipefail
 : "${OUT:?OUT is the result folder}"
 mkdir -p "$OUT"
@@ -91,6 +92,7 @@ for tier in ${H3_JOB_TIERS:-480p 288p}; do
           -vf "select=not(mod(n\,31)),scale=320:-1,tile=5x1" -frames:v 1 "$OUT/draft-$tier-strip.jpg" \
         && rm -f "$OUT/draft-$tier.y4m"
     fi
+    [[ "${H3_JOB_ALL_TIERS:-}" == 1 ]] && continue
     break
   fi
   log "generate $tier failed in $((SECONDS - s)) s: $(grep -vE '^\s' "$OUT/generate-$tier.txt" | tail -n 4 | tr '\n' ' ')"
