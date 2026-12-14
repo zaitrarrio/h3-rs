@@ -1,0 +1,40 @@
+=== omni
+omni exit 0 wall 327858 ms peak 60213 MiB
+contract: /w/fasth3-omni-8step-v1/fastvideo_inference.json
+load 95.1s
+prompt: 7253 rows in 50.6s
+step 1/8 13.90s
+step 2/8 14.01s
+step 3/8 14.09s
+step 4/8 14.12s
+step 5/8 14.17s
+step 6/8 14.17s
+step 7/8 14.19s
+step 8/8 14.20s
+run 0: total 178.64s  prepare 0.27s  adaln 47.73s  denoise 112.84s (["13.90", "14.01", "14.09", "14.12", "14.17", "14.17", "14.19", "14.20"])  decode 7.31s  audio 0.21s
+wrote /root/res/omni.y4m (124 frames 1344x768) and /root/res/omni.wav
+106654 /root/res/omni.jpg
+1040227 /root/res/omni.mp4
+=== omni-tae
+omni-tae exit 0 wall 330213 ms peak 55637 MiB
+contract: /w/fasth3-omni-8step-v1/fastvideo_inference.json
+load 96.0s
+prompt: 7253 rows in 51.5s
+step 1/8 13.89s
+step 2/8 13.99s
+step 3/8 14.04s
+step 4/8 14.11s
+step 5/8 14.14s
+step 6/8 14.16s
+step 7/8 14.17s
+step 8/8 14.18s
+run 0: total 179.12s  prepare 0.29s  adaln 54.64s  denoise 112.68s (["13.89", "13.99", "14.04", "14.11", "14.14", "14.16", "14.17", "14.18"])  decode 1.01s  audio 0.21s
+wrote /root/res/omni-tae.y4m (124 frames 1344x768) and /root/res/omni-tae.wav
+102520 /root/res/omni-tae.jpg
+1411623 /root/res/omni-tae.mp4
+omni.y4m != omni-tae.y4m
+PSNR y:32.409805 u:39.517132 v:40.974245 average:35.930016 min:34.610781 max:36.742023
+omni.wav == omni-tae.wav (byte-identical)
+packed 22775190 bytes
+exit 0
+

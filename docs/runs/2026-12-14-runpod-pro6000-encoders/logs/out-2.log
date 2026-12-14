@@ -1,0 +1,52 @@
+weights: 17 files (0 already complete), 18.19 GB moved of 18.19 GB in 156.8 s (0.12 GB/s), 65 slow GETs cut
+hf exit 0 157s
+/w/fasth3-text-encoder-nvfp4/text_encoder/model-00001-of-00004.safetensors: OK
+/w/fasth3-text-encoder-nvfp4/text_encoder/model-00002-of-00004.safetensors: OK
+/w/fasth3-text-encoder-nvfp4/text_encoder/model-00003-of-00004.safetensors: OK
+/w/fasth3-text-encoder-nvfp4/text_encoder/model-00004-of-00004.safetensors: OK
+/w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4/decoder-nvfp4.safetensors: OK
+/w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4_fast/decoder-nvfp4.safetensors: OK
+sha exit 0
+16G	/w/fasth3-text-encoder-nvfp4
+1.6G	/w/fasth3-vae-decoder-nvfp4
+0d58b4f74ea66343d13d05eafe76f39faf9ec178985c0e80084cb93a733cf7f8  fasth3-text-encoder-nvfp4/text_encoder/config.json
+5c72a170d2a4a1a3bc5adad2e689ae28138a9700e5b8c96c0266331e86c0acce  fasth3-text-encoder-nvfp4/text_encoder/chat_template.json
+599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3  fasth3-text-encoder-nvfp4/text_encoder/merges.txt
+8693c89448b838afcdf34df8baf380ceaf2a537e7921ac611085c8087cb0e858  fasth3-text-encoder-nvfp4/text_encoder/model.safetensors.index.json
+27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516  fasth3-text-encoder-nvfp4/text_encoder/preprocessor_config.json
+a5d85b6dcc535e6b93115a9ef287e6132fdbf30270da6218194ba742261173c7  fasth3-text-encoder-nvfp4/text_encoder/tokenizer.json
+a07e942ac874baa13758de8d1fbdb186683cc03416b5589e1b6671c6b3057c68  fasth3-text-encoder-nvfp4/text_encoder/tokenizer_config.json
+7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13  fasth3-text-encoder-nvfp4/text_encoder/video_preprocessor_config.json
+ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910  fasth3-text-encoder-nvfp4/text_encoder/vocab.json
+704f73985089c9ed99c88f40482e7ec67f4704df862a9c319f339bd74d2db74e  fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4/config.json
+b1cdbe8c8ab4a07978c5047d261a6a34c09a1e001cef02ce480894eded1c938a  fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4_fast/config.json
+publish started
+[notice] To update, run: pip install --upgrade pip
+check exit 0 16 s
+all 211 checks pass (tolerance 3e-2)
+quantize-encoder exit 0 89 s
+24G	/w/h3-base/text_encoder_int8
+=== enc-bf16-resident
+enc-bf16-resident exit 0 wall 10482 ms peak 47189 MiB
+=== enc-bf16-stream
+enc-bf16-stream exit 0 wall 9518 ms peak 2549 MiB
+=== enc-int8-resident
+enc-int8-resident exit 0 wall 6012 ms peak 24661 MiB
+=== enc-int8-stream
+enc-int8-stream exit 0 wall 5082 ms peak 2133 MiB
+=== enc-nvfp4-resident
+enc-nvfp4-resident exit 0 wall 15796 ms peak 13783 MiB
+text encoder: Resident, Nvfp4, opened in 14.6s
+gallery: /root/g-nvfp4-resident/gallery.json
+=== enc-nvfp4-stream
+enc-nvfp4-stream exit 0 wall 15021 ms peak 1207 MiB
+text encoder: Stream, Nvfp4, opened in 0.1s
+gallery: /root/g-nvfp4-stream/gallery.json
+/root/g-bf16-stream: shape [33, 5120] rel 0.0000e+00 cos 1.000000 min row cos 1.000000
+/root/g-int8-resident: shape [33, 5120] rel 2.8563e-03 cos 0.999996 min row cos 0.999522
+/root/g-int8-stream: shape [33, 5120] rel 2.8563e-03 cos 0.999996 min row cos 0.999522
+/root/g-nvfp4-resident: shape [33, 5120] rel 1.6837e-01 cos 0.999659 min row cos 0.986270
+/root/g-nvfp4-stream: shape [33, 5120] rel 1.6837e-01 cos 0.999659 min row cos 0.986270
+packed 11066 bytes
+exit 0
+

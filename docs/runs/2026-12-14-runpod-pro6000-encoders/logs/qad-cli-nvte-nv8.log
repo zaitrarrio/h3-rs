@@ -1,0 +1,17 @@
+contract: /w/fasth3-qad-v2/fastvideo_inference.json
+cuda NVIDIA RTX PRO 6000 Blackwell Server Edition (sm_120)
+VAE decoder: /w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4_fast/decoder-nvfp4.safetensors (nvfp4, 8 blocks) in 0.2s
+load 18.9s
+text encoder: Stream, Nvfp4, opened in 0.1s
+prompt: 33 rows in 14.6s
+step 1/8 3.59s
+step 2/8 3.48s
+step 3/8 3.48s
+step 4/8 3.48s
+step 5/8 3.49s
+step 6/8 3.50s
+step 7/8 3.51s
+step 8/8 3.50s
+run 0: total 84.78s  prepare 0.38s  adaln 54.29s  denoise 28.03s (["3.59", "3.48", "3.48", "3.48", "3.49", "3.50", "3.51", "3.50"])  decode 1.77s  audio 0.21s
+wrote /root/res/qad-cli-nvte-nv8.y4m (124 frames 1344x768) and /root/res/qad-cli-nvte-nv8.wav
+mux: ffmpeg -i /root/res/qad-cli-nvte-nv8.y4m -i /root/res/qad-cli-nvte-nv8.wav -c:v libx264 -pix_fmt yuv420p -c:a aac /root/res/qad-cli-nvte-nv8.mp4

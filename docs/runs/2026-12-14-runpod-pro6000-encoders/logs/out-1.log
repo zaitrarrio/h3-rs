@@ -1,0 +1,33 @@
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 595.112.07, 600.00 W, 2430 MHz, 97887 MiB
+128
+overlay         400G  188G  213G  47% /
+               total        used        free      shared  buff/cache   available
+Mem:            2015         119         121         112        1774        1771
+PRETTY_NAME="Ubuntu 22.04.5 LTS"
+NAME="Ubuntu"
+hf inputs ok
+sources ok
+debconf: delaying package configuration, since apt-utils is not installed
+	libnvrtc.so.13 (libc6,x86-64) => /usr/local/cuda/targets/x86_64-linux/lib/libnvrtc.so.13
+	libnvrtc.so (libc6,x86-64) => /usr/local/cuda/targets/x86_64-linux/lib/libnvrtc.so
+	libnvrtc-builtins.so.13.4 (libc6,x86-64) => /usr/local/cuda/targets/x86_64-linux/lib/libnvrtc-builtins.so.13.4
+	libnvrtc-builtins.so (libc6,x86-64) => /usr/local/cuda/targets/x86_64-linux/lib/libnvrtc-builtins.so
+/usr/local/cargo/bin/cargo
+/usr/local/cuda-13.4/bin/nvcc
+/usr/local/bin/ffmpeg
+cargo 1.99.0 (5f94df478 2026-08-27)
+tail: option used in invalid context -- 3
+-rwx------ 2 root root 85398512 Dec 14 20:54 /root/t-fv/release/fv-gpucheck
+-rwx------ 2 root root 25189104 Dec 14 20:50 /root/t-h3/release/h3
+h3 0.1.0
+weights: 17 files (0 already complete), 18.19 GB moved of 18.19 GB in 156.8 s (0.12 GB/s), 65 slow GETs cut
+hf exit 0 157s
+/w/fasth3-text-encoder-nvfp4/text_encoder/model-00001-of-00004.safetensors: OK
+/w/fasth3-text-encoder-nvfp4/text_encoder/model-00002-of-00004.safetensors: OK
+/w/fasth3-text-encoder-nvfp4/text_encoder/model-00003-of-00004.safetensors: OK
+/w/fasth3-text-encoder-nvfp4/text_encoder/model-00004-of-00004.safetensors: OK
+/w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4/decoder-nvfp4.safetensors: OK
+/w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4_fast/decoder-nvfp4.safetensors: OK
+sha exit 0
+exit 0
+

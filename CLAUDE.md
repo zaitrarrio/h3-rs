@@ -455,9 +455,29 @@ State and invariants only; the reasoning is in `docs/design.md`.
     later case's inputs, and eight f32-input VSA cases (tile128 d64, tile64
     d128) then failed on CUDA at 0.2–0.8 (not fixed: give a new case its
     own `Rng`).
-  Left out: Trim's INT8 copy of the LynnReal VAE, the NVFP4 text encoder,
-  the NVFP4 VAE decoders, the releases' `.pt` AdaLN tables (h3 computes
-  its own). Published to R2 `fv-weights/weights/<tree>/<HF rev>/`
+  Release decoders (`--vae-decoder FILE|DIR` on `generate` / `regen2k` /
+  `serve`, replacing the VAE's own decoder; `vae.rs` `load_release_decoder`,
+  `weights::DecoderFile::detect`): Trim's INT8 ConvRot LynnReal
+  (`minimax_h3_video_vae_int8_convrot.safetensors`, Kijai's
+  `int8_tensorwise` + `convrot`: rows Q8 with one scale each over W·H, H the
+  normalised 256-point Hadamard, applied to the activations in the decode
+  loop; fused per-head `to_qkv`, `ff.w1` `[gate; value]`; `post_quant_conv`
+  from the dense `vae/` beside it; a directory open skips the file) and
+  Omni-NVFP4-QAD's NVFP4 decoders (`vae_decoder_nvfp4{,_fast}/
+  decoder-nvfp4.safetensors`, `fastvideo_h3_decoder_nvfp4_packed_v1`: 36 /
+  8 blocks, swizzled scales, W4A4 at a unit activation scale, its own
+  `post_quant_conv`). The NVFP4 text encoder (QAD-v2's `text_encoder/`,
+  `--encoder-weights nvfp4 [--encoder-nvfp4 DIR]`) is the text-encoder
+  bullet's. Held to the release's layout by fixtures cut from the real files
+  (`h3-core/tests/fastvideo_encoders.rs`). On the Server Edition
+  (`docs/runs/2026-12-14-runpod-pro6000-encoders`; `vae-roundtrip` of a
+  QAD-v2 clip, 124 frames at 1344×768, the base VAE's latents): released
+  8.6 s, LynnReal bf16 6.7 s (41.5 dB from released), INT8 8.3 s (56.6 dB Y
+  from LynnReal bf16: expanded per GEMM, no int8 tensor cores), NVFP4-36
+  5.7 s (41.8 dB), NVFP4-8 2.4 s (31.0 dB), fast VAE 3.1 s (35.2 dB), TAEH3
+  2.0 s (27.4 dB), all clean; TAEH3 previews run clean on QAD-v2 (LynnReal
+  family) and Omni (base family). Not run: the releases' int8 activations,
+  the `.pt` AdaLN tables (h3 computes its own). Published to R2 `fv-weights/weights/<tree>/<HF rev>/`
   (`fasth3-trim-8step-fp8`, `fasth3-qad-v2`, `fasth3-omni-fp8`,
   `fasth3-omni-nvfp4-qad`; `transformer[_ref]/`, `fastvideo_inference.json`,
   `sha256.txt`, and for Trim-FP8 / QAD-v2 the LynnReal `vae/` (bf16 only);
@@ -552,7 +572,10 @@ State and invariants only; the reasoning is in `docs/design.md`.
   oracle test. Held to a literal host transcription of the padded / masked
   reference at 3e-7 (`matches_the_sana_transcription`); the checker has a
   tiny case (CUDA 1.3e-2, 188 / 188). `h3 vae-roundtrip` encodes a video and
-  decodes the same latents with both decoders (times, PSNR). Server Edition
+  decodes the same latents with the released decoder and any of
+  `--fast-vae`, `--vae-dir DIR` (another dense VAE), `--release-decoder
+  FILE|DIR` (INT8 / NVFP4) and `--tae` (times, PSNR against the input and
+  the released decoder, `--out-dir` y4ms). Server Edition
   (`docs/runs/2026-11-24-runpod-fast-vae`): 768p 3.1–3.3 s against the
   released decoder's 9.4 s (MXFP8 2.9 vs 6.6 s), 2K 11.3 s against 34.0 s;
   34.5 dB (768p) / 39.7 dB (2K) from the released decoder's output, no
@@ -873,8 +896,20 @@ State and invariants only; the reasoning is in `docs/design.md`.
   volume reads (load ~5 min, prompt ~5 min on serverless).
 - Text encoder (`h3_text::Placement`, `crates/h3-cli/src/encoder.rs`):
   `--encoder auto | stream | host | resident | none` × `--encoder-weights
-  bf16 | int8` (Q8 weight-only on the 50 language layers, 45.4 → 23.4 GB;
-  `h3 quantize-encoder` writes `text_encoder_int8/`, picked up by default).
+  bf16 | int8 | nvfp4` (int8: Q8 weight-only on the 50 language layers,
+  45.4 → 23.4 GB; `h3 quantize-encoder` writes `text_encoder_int8/`, picked
+  up by default; nvfp4: FastVideo's serialized Qwen3-VL, QAD-v2's
+  `text_encoder/` = R2 `fasth3-text-encoder-nvfp4/a0dc05a…/`, read from
+  `--encoder-nvfp4 DIR` or `<model-dir>/text_encoder_nvfp4`, 16.5 GB;
+  `weight_packed` low nibble first, 128×4-swizzled `weight_scale`,
+  `weight_global_scale`; W4A4 at a unit activation scale like the release's
+  `MiniMaxH3SerializedNVFP4LinearMethod`; re-quantizing the bf16 rows
+  gives its codes and scales byte for byte). Server Edition, fox prompt
+  (`docs/runs/2026-12-14-runpod-pro6000-encoders`): bf16 / int8 / nvfp4
+  resident 47.2 / 24.7 / 13.8 GB peak, opened in 9.5 / 5.2 / 14.6 s,
+  streamed 8.8 / 4.4 / 13.8 s; against bf16 int8 rel 2.9e-3, nvfp4 rel
+  0.17 at cosine 0.9997 (the norms move); QAD-v2 clips 16.3 / 15.1 dB Y
+  from the bf16-encoder clip, the same scene, clean.
   Non-resident layers are read on a thread one layer ahead and uploaded on the
   side queue (`prefetch_*`). Reads go through `SafetensorsDir::read_into`
   (parallel `pread` into the final buffer), never the mmap: page faults made

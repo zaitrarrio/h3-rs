@@ -1,0 +1,4 @@
+vae load 0.5s
+encode 124 frames 1344x768 -> latents 37x48x84 in 49.66s
+/w/fasth3-trim-8step/vae load 6.0s
+decoder dense-fasth3-trim-8step-vae-26l: 124 frames 1344x768 in 6.29 s; vs input 34.34 dB; 2.12 GB more device memory in use than before the first
