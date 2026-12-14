@@ -404,6 +404,12 @@ enum Cmd {
         /// Extra clean times to include (e.g. the Regen-2K sigmas).
         #[arg(long = "timestep")]
         timesteps: Vec<f32>,
+        /// Check `--out` instead of writing it: the file must be an `adaln/1`
+        /// table for this variant and transformer (the run's `--tables` rules),
+        /// load at the variant's shapes and hold a row for every timestep this
+        /// command would compute. Reads no weights.
+        #[arg(long, default_value_t = false)]
+        check: bool,
     },
     /// Write a quantized (and adapter-merged) copy of the DiT.
     Quantize {
@@ -847,6 +853,101 @@ fn open_transformer(r: &Resolved) -> Result<(Box<dyn WeightSource>, bool)> {
     Ok((src_box, with_gate))
 }
 
+/// The clean times `h3 adaln-tables` computes for a variant: the keyframe
+/// clock and 1, every step of the preset's video and audio schedules (PDD's
+/// fused-head plan; for a chunked sampler every clock of `--steps 3 | 4`), and
+/// `extra`. A superset of `pipeline::plan_timesteps`, so one file serves
+/// `generate` and `serve` for every task of its transformer.
+fn table_timesteps(v: &Variant, extra: &[f32]) -> Result<Vec<f32>> {
+    if let Sampler::Sigmas(_) = v.sampler {
+        // `regen2k` adds the Sharp curve branches to its rows and never reads a file.
+        bail!(
+            "{} computes its own AdaLN tables (the Sharp curve branches); there is no table file for it",
+            v.name
+        );
+    }
+    let mut ts: Vec<f32> = vec![h3_core::schedule::KEYFRAME_NOISE_AUG, 1.0];
+    let (vs, as_) = v.schedules()?;
+    for i in 0..vs.steps() {
+        ts.push(vs.timestep(i));
+        ts.push(as_.timestep(i));
+    }
+    if let Sampler::Pdd { indices, .. } = &v.sampler {
+        let p = PddPlan::new(indices, v.shifts)?;
+        let (vp, ap) = p.schedules();
+        for i in 0..vp.steps() {
+            ts.push(vp.timestep(i));
+            ts.push(ap.timestep(i));
+        }
+    }
+    if let Sampler::Chunked { nfe } = v.sampler {
+        // Every nfe the CLI accepts (`--steps 3 | 4`), context clock included.
+        for n in [nfe, 3, 4] {
+            ts.extend(ChunkPlan::new(n, v.shifts)?.clocks());
+        }
+    }
+    ts.extend(extra);
+    ts.sort_by(|a, b| a.total_cmp(b));
+    ts.dedup();
+    Ok(ts)
+}
+
+/// `h3 adaln-tables --check`: whether `path` stands in for the tables this
+/// variant / task / adapters would compute (what `--tables` refuses, the
+/// loader's shapes, a row for every timestep), without reading any weights.
+fn check_tables(r: &Resolved, path: &Path, ts: &[f32]) -> Result<()> {
+    let src = h3_core::weights::SafetensorsDir::open(path)?;
+    let meta = |k: &str| src.metadata(k).unwrap_or_else(|| "absent".into());
+    if meta("h3.format") != "adaln/1" {
+        bail!(
+            "{}: h3.format is {}, not adaln/1",
+            path.display(),
+            meta("h3.format")
+        );
+    }
+    let want_t = transformer_name(&r.transformer);
+    if meta("h3.transformer") != want_t {
+        bail!(
+            "{}: computed from {}, {} {:?} runs {want_t}",
+            path.display(),
+            meta("h3.transformer"),
+            r.variant.name,
+            r.task
+        );
+    }
+    if meta("h3.variant") != r.variant.name {
+        bail!(
+            "{}: computed for {}, not {}",
+            path.display(),
+            meta("h3.variant"),
+            r.variant.name
+        );
+    }
+    let tables = AdalnTables::load(path, &r.variant.config)?;
+    if let Some(t) = ts.iter().find(|t| tables.index_of(**t).is_none()) {
+        bail!("{}: no row for timestep {t}", path.display());
+    }
+    let plan = h3_model::pipeline::plan_timesteps(&sampler_plan(&r.variant)?);
+    if !tables.covers(&plan) {
+        bail!(
+            "{}: lacks a timestep of the {} plan",
+            path.display(),
+            r.variant.name
+        );
+    }
+    println!(
+        "ok {}: {} {:?} {want_t}, {} timesteps ({} rows held), {} blocks, {:.1} MB",
+        path.display(),
+        r.variant.name,
+        r.task,
+        ts.len(),
+        tables.timesteps.len(),
+        tables.blocks.len(),
+        tables.bytes() as f64 / 2e6
+    );
+    Ok(())
+}
+
 fn sampler_plan(v: &Variant) -> Result<SamplerPlan> {
     Ok(match &v.sampler {
         Sampler::Pdd { indices, .. } => SamplerPlan::Pdd(PddPlan::new(indices, v.shifts)?),
@@ -1074,32 +1175,14 @@ fn main() -> Result<()> {
             out,
             backend,
             timesteps,
+            check,
         } => {
             let r = model.resolve()?;
+            let ts = table_timesteps(&r.variant, &timesteps)?;
+            if check {
+                return check_tables(&r, &out, &ts);
+            }
             let (src, _) = open_transformer(&r)?;
-            let mut ts: Vec<f32> = vec![h3_core::schedule::KEYFRAME_NOISE_AUG, 1.0];
-            let (vs, as_) = r.variant.schedules()?;
-            for i in 0..vs.steps() {
-                ts.push(vs.timestep(i));
-                ts.push(as_.timestep(i));
-            }
-            if let Sampler::Pdd { indices, .. } = &r.variant.sampler {
-                let p = PddPlan::new(indices, r.variant.shifts)?;
-                let (v, a) = p.schedules();
-                for i in 0..v.steps() {
-                    ts.push(v.timestep(i));
-                    ts.push(a.timestep(i));
-                }
-            }
-            if let Sampler::Chunked { nfe } = r.variant.sampler {
-                // Every nfe the CLI accepts (`--steps 3 | 4`), context clock included.
-                for n in [nfe, 3, 4] {
-                    ts.extend(ChunkPlan::new(n, r.variant.shifts)?.clocks());
-                }
-            }
-            ts.extend(timesteps);
-            ts.sort_by(|a, b| a.total_cmp(b));
-            ts.dedup();
             with_backend!(backend, |be| {
                 let t0 = std::time::Instant::now();
                 // Only the small parts load; the AdaLN weights stream through once.
@@ -2154,6 +2237,27 @@ fn regen2k<B: Backend>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `h3 adaln-tables` writes, and `--check` asks for, a row for every
+    /// timestep `generate` and `serve` look up: the plan's, for every preset.
+    #[test]
+    fn table_timesteps_cover_every_plan() {
+        for v in Variant::all() {
+            if let Sampler::Sigmas(_) = v.sampler {
+                assert!(table_timesteps(&v, &[]).is_err(), "{}", v.name);
+                continue;
+            }
+            let ts = table_timesteps(&v, &[]).unwrap();
+            let plan = h3_model::pipeline::plan_timesteps(&sampler_plan(&v).unwrap());
+            for t in plan {
+                assert!(
+                    ts.contains(&t),
+                    "{}: plan timestep {t} not in {ts:?}",
+                    v.name
+                );
+            }
+        }
+    }
 
     /// clap's own consistency check over every subcommand: a flattened group
     /// gaining a flag another field already had (`bench --steps`) made every
