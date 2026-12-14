@@ -3,8 +3,10 @@
 // maximum, its E4M3 scale `e4m3(amax_b / 6 · encode)` with encode = 2688 /
 // amax (the tensor maximum in amax[0], from nv_amax.wgsl), each value's E2M1
 // code `e2m1(v · (encode / scale))`, and write the decoded value
-// `e2m1 · scale · decode`. Twin of the CPU reference and the CUDA fw_nv_act.
-struct P { blocks: u32, x_off: u32, _a: u32, _b: u32 }
+// `e2m1 · scale · decode`; with p.enc set (the bits of a fixed encode scale,
+// Nvfp4::act_scale) encode = p.enc and decode = 1 / encode instead. Twin of
+// the CPU reference and the CUDA fw_nv_quant.
+struct P { blocks: u32, x_off: u32, enc: u32, _b: u32 }
 @group(0) @binding(0) var<uniform> p: P;
 @group(0) @binding(1) var<storage, read> x: array<f32>;
 @group(0) @binding(2) var<storage, read> amax: array<f32>;
@@ -97,10 +99,16 @@ fn main(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) wid
     let blk = wg_index(wid, nwg) * 256u + lid.x;
     if (blk >= p.blocks) { return; }
     let base = blk * 16u;
-    let t_max = amax[0];
     var enc = 0.0;
     var dec = 0.0;
-    if (t_max > 0.0 && t_max < 3.4e38) { enc = div_rn(2688.0, t_max); dec = div_rn(t_max, 2688.0); }
+    if (p.enc != 0u) {
+        // A fixed encode scale (Nvfp4::act_scale, nvfp4_fixed): decode = 1 / encode.
+        enc = bitcast<f32>(p.enc);
+        dec = div_rn(1.0, enc);
+    } else {
+        let t_max = amax[0];
+        if (t_max > 0.0 && t_max < 3.4e38) { enc = div_rn(2688.0, t_max); dec = div_rn(t_max, 2688.0); }
+    }
     var bmax = 0.0;
     for (var j = 0u; j < 16u; j = j + 1u) {
         let v = abs(bf16_round(x[p.x_off + base + j]));

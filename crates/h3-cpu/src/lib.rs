@@ -33,8 +33,10 @@ pub struct CpuWeight {
     /// MXFP8 W8A8: `linear` rounds its activations through E4M3 with E8M0
     /// block scales ([`Mxfp8::round_rows`]) before the f32 GEMM.
     pub mx: bool,
-    /// NVFP4 W4A4: the activations go through [`Nvfp4::round_rows`] instead.
+    /// NVFP4 W4A4: the activations go through [`Nvfp4::round_rows_with`]
+    /// instead, under `act_scale` ([`Nvfp4::act_scale`]).
     pub a4: bool,
+    pub act_scale: Option<f32>,
 }
 
 #[derive(Default)]
@@ -672,6 +674,7 @@ impl Backend for Cpu {
             cols,
             mx: false,
             a4: false,
+            act_scale: None,
         }
     }
     fn weight_q8(&self, q: &Q8) -> CpuWeight {
@@ -683,6 +686,7 @@ impl Backend for Cpu {
     fn weight_nvfp4(&self, q: &Nvfp4) -> CpuWeight {
         CpuWeight {
             a4: q.act4,
+            act_scale: q.act_scale,
             ..self.weight(&q.dequantize(), q.rows, q.cols)
         }
     }
@@ -693,6 +697,7 @@ impl Backend for Cpu {
             cols: q.cols,
             mx: true,
             a4: false,
+            act_scale: None,
         }
     }
     fn weight_bytes(&self, w: &CpuWeight) -> usize {
@@ -721,7 +726,7 @@ impl Backend for Cpu {
             xq = Mxfp8::round_rows(x, k);
             &xq[..]
         } else if w.a4 {
-            xq = Nvfp4::round_rows(x, k);
+            xq = Nvfp4::round_rows_with(x, k, w.act_scale);
             &xq[..]
         } else {
             x

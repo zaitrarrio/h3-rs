@@ -170,6 +170,7 @@ pub enum Stored {
     Q4(Q4),
     Nvfp4(Nvfp4),
     Mxfp8(Mxfp8),
+    Fp8Row(Fp8Row),
 }
 
 impl Stored {
@@ -179,6 +180,7 @@ impl Stored {
             Stored::Q4(q) => q.dequantize(),
             Stored::Nvfp4(q) => q.dequantize(),
             Stored::Mxfp8(q) => q.dequantize(),
+            Stored::Fp8Row(q) => q.dequantize(),
         }
     }
     pub fn shape(&self) -> (usize, usize) {
@@ -187,7 +189,74 @@ impl Stored {
             Stored::Q4(q) => (q.rows, q.cols),
             Stored::Nvfp4(q) => (q.rows, q.cols),
             Stored::Mxfp8(q) => (q.rows, q.cols),
+            Stored::Fp8Row(q) => (q.rows, q.cols),
         }
+    }
+}
+
+/// Largest finite E4M3 value.
+pub const FP8_MAX: f32 = 448.0;
+
+/// FastVideo's FP8 scale floor, `1 / (448 · 512)`.
+pub const FP8_MIN_SCALE: f32 = 1.0 / (448.0 * 512.0);
+
+/// FastVideo's FP8 per-channel checkpoints (FastH3-Trim-8-Step-FP8,
+/// FastH3-Omni-FP8): `{key}.weight` E4M3 `[rows, cols]` and
+/// `{key}.weight_scale` f32 `[rows, 1]`, `w = e4m3 · scale`.
+#[derive(Debug, Clone)]
+pub struct Fp8Row {
+    pub codes: Vec<u8>,
+    pub scales: Vec<f32>,
+    pub rows: usize,
+    pub cols: usize,
+}
+
+impl Fp8Row {
+    /// The quantizer of the released FP8 checkpoints, from a bf16 weight
+    /// given as f32: per row `scale = max(amax / 448, FP8_MIN_SCALE)`, then
+    /// `e4m3(clamp(w / scale, ±448))`, all in f32 (NaN counts as 0 in the
+    /// max). It reproduces the published Trim-FP8 rows byte for byte
+    /// (`tests/fastvideo_fp8.rs`); FastVideo's online `convert_model_to_fp8`
+    /// divides by `bf16(scale)` in bf16 instead and does not.
+    pub fn quantize(w: &[f32], rows: usize, cols: usize) -> Self {
+        assert_eq!(w.len(), rows * cols);
+        let mut codes = vec![0u8; rows * cols];
+        let mut scales = Vec::with_capacity(rows);
+        for r in 0..rows {
+            let row = &w[r * cols..(r + 1) * cols];
+            let amax = row
+                .iter()
+                .map(|v| if v.is_nan() { 0.0 } else { v.abs() })
+                .fold(0f32, f32::max);
+            let scale = (amax / FP8_MAX).max(FP8_MIN_SCALE);
+            for (c, &v) in codes[r * cols..(r + 1) * cols].iter_mut().zip(row) {
+                *c = e4m3_satfinite((v / scale).clamp(-FP8_MAX, FP8_MAX));
+            }
+            scales.push(scale);
+        }
+        Self {
+            codes,
+            scales,
+            rows,
+            cols,
+        }
+    }
+
+    pub fn dequantize(&self) -> Vec<f32> {
+        let mut out = Vec::with_capacity(self.rows * self.cols);
+        for r in 0..self.rows {
+            let s = self.scales[r];
+            out.extend(
+                self.codes[r * self.cols..(r + 1) * self.cols]
+                    .iter()
+                    .map(|&c| e4m3_decode(c) * s),
+            );
+        }
+        out
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.codes.len() + self.scales.len() * 4
     }
 }
 
@@ -505,6 +574,27 @@ pub struct Nvfp4 {
     /// FP4 tensor cores on sm_100+ (ComfyUI's recipe for these files); false
     /// keeps them bf16 (W4A16, the weights expanded per GEMM).
     pub act4: bool,
+    /// Per-part tensor scales of a stacked matrix (a fused q / k / v whose
+    /// parts were quantized each with its own maximum, as FastVideo's
+    /// exports do): `(first row, alpha)` in row order, the first at row 0.
+    /// Empty: `alpha` for every row.
+    pub row_alpha: Vec<(usize, f32)>,
+    /// The activations' fixed tensor encode scale under W4A4 (FastVideo's
+    /// `_nvfp4_input_global_sf`: 1 for the attention and gate linears, the
+    /// export's calibrated `448 · 6 / amax` for the FFN's): decode = 1 /
+    /// encode, no per-call maximum. `None`: the per-call maximum
+    /// ([`nvfp4_global`]).
+    pub act_scale: Option<f32>,
+}
+
+/// The NVFP4 activation scales `(encode, decode)` of a fixed encode scale
+/// ([`Nvfp4::act_scale`]): `(s, 1 / s)`, both 0 for a non-positive one.
+pub fn nvfp4_fixed(encode: f32) -> (f32, f32) {
+    if encode > 0.0 && encode.is_finite() {
+        (encode, 1.0 / encode)
+    } else {
+        (0.0, 0.0)
+    }
 }
 
 /// Largest finite E2M1 value.
@@ -647,6 +737,8 @@ impl Nvfp4 {
             cols,
             first_high,
             act4: false,
+            row_alpha: Vec::new(),
+            act_scale: None,
         }
     }
 
@@ -662,14 +754,23 @@ impl Nvfp4 {
     /// Rows `[start, end)` as their own matrix (a part of a fused QKV).
     pub fn rows(&self, start: usize, end: usize) -> Self {
         let groups = self.cols / NVFP4_GROUP;
+        let parts: Vec<(usize, f32)> = self
+            .alpha_parts()
+            .into_iter()
+            .filter(|&(s, e, _)| s < end && e > start)
+            .map(|(s, _, a)| (s.max(start) - start, a))
+            .collect();
+        let alpha = parts.first().map_or(self.alpha, |p| p.1);
         Self {
             packed: self.packed[start * self.cols / 2..end * self.cols / 2].to_vec(),
             scales: self.scales[start * groups..end * groups].to_vec(),
-            alpha: self.alpha,
+            alpha,
             rows: end - start,
             cols: self.cols,
             first_high: self.first_high,
             act4: self.act4,
+            row_alpha: if parts.len() > 1 { parts } else { Vec::new() },
+            act_scale: self.act_scale,
         }
     }
 
@@ -677,21 +778,41 @@ impl Nvfp4 {
     /// projection becoming `[value | gate]`).
     pub fn swap_halves(&self) -> Self {
         let h = self.rows / 2;
-        let mut lo = self.rows(h, self.rows);
-        let hi = self.rows(0, h);
-        lo.packed.extend(hi.packed);
-        lo.scales.extend(hi.scales);
-        lo.rows = self.rows;
-        lo
+        Self::concat(vec![self.rows(h, self.rows), self.rows(0, h)])
+            .expect("halves of one matrix stack")
+    }
+
+    /// `(start, end, alpha)` row ranges covering every row, one per part
+    /// (one range when the matrix has a single tensor scale).
+    pub fn alpha_parts(&self) -> Vec<(usize, usize, f32)> {
+        if self.row_alpha.is_empty() {
+            return vec![(0, self.rows, self.alpha)];
+        }
+        let mut out = Vec::with_capacity(self.row_alpha.len());
+        for (i, &(s, a)) in self.row_alpha.iter().enumerate() {
+            let e = self.row_alpha.get(i + 1).map_or(self.rows, |p| p.0);
+            out.push((s, e, a));
+        }
+        out
+    }
+
+    /// The tensor scale of row `r`.
+    pub fn alpha_of(&self, r: usize) -> f32 {
+        self.row_alpha
+            .iter()
+            .rev()
+            .find(|p| p.0 <= r)
+            .map_or(self.alpha, |p| p.1)
     }
 
     pub fn dequantize(&self) -> Vec<f32> {
         let groups = self.cols / NVFP4_GROUP;
         let mut out = Vec::with_capacity(self.rows * self.cols);
         for r in 0..self.rows {
+            let alpha = self.alpha_of(r);
             for c in 0..self.cols {
                 let s = e4m3_to_f32(self.scales[r * groups + c / NVFP4_GROUP]);
-                out.push(E2M1[self.code(r, c) as usize] * s * self.alpha);
+                out.push(E2M1[self.code(r, c) as usize] * s * alpha);
             }
         }
         out
@@ -699,25 +820,37 @@ impl Nvfp4 {
 
     /// Scales as f32, `[rows, cols/16]`, for kernels that take them as numbers.
     pub fn scales_f32(&self) -> Vec<f32> {
+        let groups = self.cols / NVFP4_GROUP;
         self.scales
             .iter()
-            .map(|&b| e4m3_to_f32(b) * self.alpha)
+            .enumerate()
+            .map(|(i, &b)| e4m3_to_f32(b) * self.alpha_of(i / groups))
             .collect()
     }
 
-    /// Stack by rows (fused QKV) when the alphas agree; otherwise the caller
-    /// dequantizes.
+    /// Stack by rows (fused QKV). Parts with different tensor scales keep
+    /// each its own ([`Nvfp4::row_alpha`]). `None` when the column counts,
+    /// nibble orders or activation recipes differ.
     pub fn concat(parts: Vec<Nvfp4>) -> Option<Self> {
         let mut it = parts.into_iter();
         let mut a = it.next()?;
+        let mut segs: Vec<(usize, f32)> = a.alpha_parts().iter().map(|p| (p.0, p.2)).collect();
         for b in it {
-            if a.cols != b.cols || a.alpha != b.alpha || a.first_high != b.first_high {
+            if a.cols != b.cols
+                || a.first_high != b.first_high
+                || a.act4 != b.act4
+                || a.act_scale != b.act_scale
+            {
                 return None;
             }
+            segs.extend(b.alpha_parts().iter().map(|p| (a.rows + p.0, p.2)));
             a.packed.extend(b.packed);
             a.scales.extend(b.scales);
             a.rows += b.rows;
         }
+        segs.dedup_by(|b, a| a.1 == b.1);
+        a.alpha = segs[0].1;
+        a.row_alpha = if segs.len() > 1 { segs } else { Vec::new() };
         Some(a)
     }
 
@@ -732,9 +865,19 @@ impl Nvfp4 {
     /// reference feeds this to the f32 GEMM; CUDA feeds the codes to the FP4
     /// tensor cores with `decode · alpha` as the GEMM's alpha.
     pub fn round_rows(x: &[f32], k: usize) -> Vec<f32> {
+        Self::round_rows_with(x, k, None)
+    }
+
+    /// [`Nvfp4::round_rows`] under a fixed activation encode scale
+    /// ([`Nvfp4::act_scale`], [`nvfp4_fixed`]) when `fixed` is set: the same
+    /// blocks, no tensor maximum.
+    pub fn round_rows_with(x: &[f32], k: usize, fixed: Option<f32>) -> Vec<f32> {
         assert!(k.is_multiple_of(NVFP4_GROUP) && x.len().is_multiple_of(k));
         let b: Vec<f32> = x.iter().map(|&v| bf16_round(v)).collect();
-        let (enc, dec) = nvfp4_global(amax_abs(&b));
+        let (enc, dec) = match fixed {
+            Some(s) => nvfp4_fixed(s),
+            None => nvfp4_global(amax_abs(&b)),
+        };
         let mut out = Vec::with_capacity(b.len());
         for blk in b.chunks_exact(NVFP4_GROUP) {
             let (s, codes) = nvfp4_block(blk, enc);
@@ -1081,6 +1224,8 @@ mod tests {
                 cols,
                 first_high,
                 act4: true,
+                row_alpha: Vec::new(),
+                act_scale: None,
             };
             let (p, s) = q.cublas_layout();
             assert_eq!(s.len(), nvfp4_scale_len(rows, cols));

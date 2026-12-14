@@ -289,7 +289,7 @@ mod tests {
                     Some(Stored::Mxfp8(got)) => {
                         assert_eq!(got, Mxfp8::quantize(&w, rows, cols), "{n}");
                     }
-                    Some(Stored::Nvfp4(_)) => unreachable!(),
+                    Some(Stored::Nvfp4(_) | Stored::Fp8Row(_)) => unreachable!(),
                 }
             }
         }
