@@ -741,6 +741,15 @@ State and invariants only; the reasoning is in `docs/design.md`.
   `H3_SERVE_TABLES=job`, jobs compute their own as before. The tiny pipeline
   gives the same bytes either way, with and without keyframes
   (`tables_of_the_plan_serve_every_task`); not yet timed on a GPU.
+  `--tables-cache FILE` keeps the engine's tables between starts: a file that
+  fits (same variant, transformer, `h3.recipe` = task / variant dir / adapters
+  / strength / steps, a row for every plan timestep) stands in for `--tables`
+  before the load, so the modulation weights are not read (`tables: cache`);
+  otherwise the engine computes, writes the file (`.partial`, renamed) and
+  runs on the file's f16 rows from that first start on, so a clip does not
+  depend on which start made it. The caller owns the file's place (one per
+  recipe); on the synthetic engine
+  `the_tables_cache_is_written_once_and_read_back_by_the_same_recipe`.
   `serve` crops off-grid sizes like `generate` (`finish.rs` is shared) and,
   with `--upscale`, runs Real-ESRGAN on a finished clip when the request
   asks (`upscale: true | 2 | 3 | 4`): stage `upscaling`, frames kept as

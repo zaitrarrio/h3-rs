@@ -123,6 +123,12 @@ pub struct Settings {
     pub upscale: Option<PathBuf>,
     /// Text encoder placement and the prompt cache.
     pub encoder: crate::encoder::EncoderArgs,
+    /// `--tables-cache`: where the tables the engine computes are kept between starts.
+    pub tables_cache: Option<PathBuf>,
+    /// The model's `tables` is that cache (it fit this recipe), not a `--tables` file.
+    pub tables_cached: bool,
+    /// What the cached tables depend on beyond the variant and transformer (`h3.recipe`).
+    pub tables_recipe: String,
 }
 
 impl Settings {
@@ -752,7 +758,34 @@ pub fn engine<B: Backend>(
         Ok(p) => p,
         Err(e) => return Err(anyhow!("{e}")),
     };
-    let mut tables_from = if tables.is_some() { "file" } else { "job" };
+    let mut tables_from = match (tables.is_some(), s.tables_cached) {
+        (true, true) => "cache",
+        (true, false) => "file",
+        _ => "job",
+    };
+    let transformer = s.model.as_ref().map_or("synthetic".to_string(), |r| {
+        r.transformer.file_name().map_or_else(
+            || r.transformer.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        )
+    });
+    // The synthetic engine skips nothing at load, so its cache is read here.
+    if tables.is_none()
+        && s.synthetic
+        && let Some(c) = s.tables_cache.as_ref().filter(|c| c.is_file())
+    {
+        let ts = h3_model::pipeline::plan_timesteps(&sampler);
+        match AdalnTables::cache_fits(c, &variant.name, &transformer, &s.tables_recipe, &ts) {
+            Ok(()) => {
+                tables = Some(AdalnTables::load(c, &pipe.dit.cfg)?);
+                tables_from = "cache";
+            }
+            Err(why) => eprintln!(
+                "{}: not this recipe's AdaLN tables ({why}); recomputing",
+                c.display()
+            ),
+        }
+    }
     if tables.is_none() {
         let ts = h3_model::pipeline::plan_timesteps(&sampler);
         let cfg = &pipe.dit.cfg;
@@ -782,6 +815,32 @@ pub fn engine<B: Backend>(
                 ts.len(),
                 t1.elapsed().as_secs_f64()
             );
+            // Kept for the next start of this recipe. The file stores f16 rows, so the
+            // engine runs on the file's rows from the first start on: a clip is the same
+            // bytes whether its engine computed the tables or read them back.
+            if let Some(c) = &s.tables_cache {
+                let kept = (|| -> Result<AdalnTables> {
+                    if let Some(dir) = c.parent().filter(|d| !d.as_os_str().is_empty()) {
+                        std::fs::create_dir_all(dir)?;
+                    }
+                    let tmp = c.with_extension("partial");
+                    tables.as_ref().unwrap().save_keyed(
+                        &tmp,
+                        &variant.name,
+                        &transformer,
+                        Some(&s.tables_recipe),
+                    )?;
+                    std::fs::rename(&tmp, c)?;
+                    Ok(AdalnTables::load(c, &pipe.dit.cfg)?)
+                })();
+                match kept {
+                    Ok(t) => {
+                        eprintln!("AdaLN tables: kept in {}", c.display());
+                        tables = Some(t);
+                    }
+                    Err(e) => eprintln!("AdaLN tables: not kept in {} ({e:#})", c.display()),
+                }
+            }
         }
     }
     stage("waiting for the device");
@@ -1843,6 +1902,9 @@ mod tests {
                 prompt_cache: None,
                 encoder_int8: None,
             },
+            tables_cache: None,
+            tables_cached: false,
+            tables_recipe: String::new(),
         }
     }
 
@@ -2465,6 +2527,89 @@ mod tests {
             assert!(t.elapsed().as_secs() < 900, "job {id} did not finish: {s}");
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
+    }
+
+    fn start_engine(s: Settings) -> (String, Value) {
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let addr = format!("127.0.0.1:{port}");
+        let mut s = s;
+        s.addr = addr.clone();
+        std::thread::spawn(move || {
+            serve(s, |s, shared, rx| engine(h3_cpu::Cpu, s, shared, rx)).unwrap();
+        });
+        let t = Instant::now();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if let Ok(st) = std::net::TcpStream::connect(&addr) {
+                drop(st.shutdown(std::net::Shutdown::Both));
+                let (_, info) = http_json(&addr, "GET", "/api/info", None);
+                assert!(info["error"].is_null(), "{info}");
+                if info["ready"].as_bool() == Some(true) {
+                    return (addr, info);
+                }
+            }
+            assert!(t.elapsed().as_secs() < 300, "engine did not come up");
+        }
+    }
+
+    /// `--tables-cache`: the first start computes the AdaLN tables and keeps them, a later
+    /// start of the same recipe reads them back, another recipe recomputes and replaces.
+    #[test]
+    fn the_tables_cache_is_written_once_and_read_back_by_the_same_recipe() {
+        let dir = std::env::temp_dir().join(format!("h3-tables-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sub/t.tables");
+        let with = |recipe: &str| {
+            let mut s = settings(false);
+            s.max_frames = 124;
+            s.tables_cache = Some(file.clone());
+            s.tables_recipe = recipe.to_string();
+            s
+        };
+        let (_, info) = start_engine(with("steps=None"));
+        assert_eq!(info["tables"], json!("engine"));
+        assert!(file.is_file() && !file.with_extension("partial").exists());
+        let first = std::fs::read(&file).unwrap();
+
+        let (addr, info) = start_engine(with("steps=None"));
+        assert_eq!(info["tables"], json!("cache"));
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            first,
+            "a cache that fits is not rewritten"
+        );
+        // The engine on cached tables makes clips.
+        let body = json!({"prompt": "a fox", "width": 32, "height": 32, "frames": 124, "seed": 3});
+        let (code, v) = http_json(&addr, "POST", "/api/generate", Some(&body.to_string()));
+        assert_eq!(code, 200, "{v}");
+        let st = wait_job(&addr, v["id"].as_u64().unwrap());
+        assert_eq!(st["stage"], json!("done"), "{st}");
+
+        // Another recipe (an adapter strength, a step count) is never served this file.
+        let (_, info) = start_engine(with("steps=Some(25)"));
+        assert_eq!(info["tables"], json!("engine"));
+        let ts = h3_model::pipeline::plan_timesteps(
+            &sampler_plan(&settings(false).synthetic_variant).unwrap(),
+        );
+        assert!(
+            AdalnTables::cache_fits(&file, "fasth3-v2", "synthetic", "steps=Some(25)", &ts).is_ok()
+        );
+        assert!(
+            AdalnTables::cache_fits(&file, "fasth3-v2", "synthetic", "steps=None", &ts).is_err()
+        );
+        assert!(AdalnTables::cache_fits(&file, "h3", "synthetic", "steps=Some(25)", &ts).is_err());
+        assert!(
+            AdalnTables::cache_fits(&file, "fasth3-v2", "transformer_ref", "steps=Some(25)", &ts)
+                .is_err()
+        );
+        assert!(
+            AdalnTables::cache_fits(&file, "fasth3-v2", "synthetic", "steps=Some(25)", &[0.123])
+                .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The synthetic engine on the CPU backend: keyframes and references
