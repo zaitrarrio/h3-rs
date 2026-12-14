@@ -984,6 +984,94 @@ fn bf16_all(x: &[f32]) -> Vec<f32> {
     x.iter().map(|&v| h3_core::quant::bf16_round(v)).collect()
 }
 
+/// The VSA check layout: a dense prefix, two regions (one sparse, one
+/// dense), partial tiles. `odd`: the H3 shape's variant (64-token tiles) with
+/// an odd number of tiles and a single prefix tile, so the paired-tile fine
+/// stage sees a prefix + video pair and a partnerless last tile.
+fn vsa_segments(odd: bool) -> [Segment; 4] {
+    if odd {
+        [
+            Segment::Dense(40),
+            Segment::Video {
+                grid: (5, 6, 9),
+                sparsity: 0.7,
+            },
+            Segment::Dense(3),
+            Segment::Video {
+                grid: (3, 4, 4),
+                sparsity: 0.5,
+            },
+        ]
+    } else {
+        [
+            Segment::Dense(70),
+            Segment::Video {
+                grid: (3, 5, 9),
+                sparsity: 0.6,
+            },
+            Segment::Dense(5),
+            Segment::Video {
+                grid: (2, 4, 4),
+                sparsity: 0.0,
+            },
+        ]
+    }
+}
+
+/// The sparse VSA cases over more draws (their own `Rng`s), Q and K rounded
+/// to bf16 first.
+///
+/// The top-k selection is a step function of the tile-mean scores. A device
+/// that holds bf16 activations (CUDA) selects from the rounded Q / K, and an
+/// f32 draw in which two tile scores at a region's cutoff lie closer than
+/// that rounding moves them makes it keep the other tile for that query tile:
+/// every row of the tile then attends to other keys than the f32 oracle's,
+/// and the case measures the rounding (rel 0.2-0.8), not the kernel. That is
+/// what failed eight `vsa tile128 d64` / `tile64 d128` cases on CUDA on
+/// 2026-12-14 (scores 0.012530 / 0.012520 and 0.053302 / 0.053282; the CPU
+/// oracle fed the bf16-rounded Q / K gives the device's numbers to the
+/// digit). With bf16 Q / K both sides select from the same values, so these
+/// cases hold the kernels (coarse scores, top-k, the fine stages' gathers,
+/// masks and softmax) on draws that do have near-ties. V and the gate stay
+/// f32 draws (continuous). `REPLAY` is the Rng state those failing draws
+/// came from, in the same order as the cases above (q, k, v, gate per
+/// shape).
+fn vsa_sweep<B: Backend>(p: &mut Pair<'_, B>) {
+    const REPLAY: u64 = 11_811_780_453_119_770_548;
+    for (label, seed) in [("replay", REPLAY), ("seed1", 1), ("seed2", 2), ("seed3", 3)] {
+        let mut rng = Rng::new(seed);
+        let shapes: &[(usize, usize)] = if seed == REPLAY {
+            &[(64, 32), (128, 64), (64, 128)]
+        } else {
+            &[(64, 64), (128, 64), (64, 128)]
+        };
+        for &(tile, d) in shapes {
+            let spec = VsaSpec::new(&vsa_segments(tile == 64 && d >= 64), tile, 2, d);
+            let n = spec.plan.seq * 2 * d;
+            let (q, k, v, g) = (rng.normal(n), rng.normal(n), rng.normal(n), rng.normal(n));
+            let (q, kb) = (bf16_all(&q), bf16_all(&k));
+            let kshift: Vec<f32> = bf16_all(
+                &k.iter()
+                    .enumerate()
+                    .map(|(i, x)| if i % d == 1 { x + 3.0 } else { *x })
+                    .collect::<Vec<_>>(),
+            );
+            let spec8 = spec.clone().with_qk8(true);
+            for gated in [true, false] {
+                let gate = gated.then_some(&g[..]);
+                let tag = if gated { "gate" } else { "no-gate" };
+                p.op(format!("vsa {label} tile{tile} d{d} bf16-qk {tag}"), |r| {
+                    r.vsa(&q, &kb, &v, gate, &spec)
+                });
+                p.op(
+                    format!("vsa {label} tile{tile} d{d} bf16-qk qk8 {tag}"),
+                    |r| r.vsa(&q, &kshift, &v, gate, &spec8),
+                );
+            }
+        }
+    }
+}
+
 pub fn run_all<B: Backend>(be: &B, tol: f32) -> Vec<CheckResult> {
     let mut p = Pair {
         be,
@@ -1475,38 +1563,11 @@ fn ops<B: Backend>(p: &mut Pair<'_, B>, rng: &mut Rng) {
         );
     }
     // VSA: a dense prefix, two regions (one sparse, one dense), partial tiles, with and without gate.
+    // `odd` (`vsa_segments`): the H3 shape (64-token tiles, 128-wide heads).
+    // These cases draw f32 Q / K: a near-tie at a top-k cutoff in their draws
+    // fails them on a bf16 device (`vsa_sweep`), so keep their draws.
     for &(tile, d, odd) in &[(64usize, 32usize, false), (128, 64, false), (64, 128, true)] {
-        // `odd`: the H3 shape (64-token tiles, 128-wide heads) with an odd
-        // number of tiles and a single prefix tile, so the paired-tile fine
-        // stage sees a prefix + video pair and a partnerless last tile.
-        let segs = if odd {
-            [
-                Segment::Dense(40),
-                Segment::Video {
-                    grid: (5, 6, 9),
-                    sparsity: 0.7,
-                },
-                Segment::Dense(3),
-                Segment::Video {
-                    grid: (3, 4, 4),
-                    sparsity: 0.5,
-                },
-            ]
-        } else {
-            [
-                Segment::Dense(70),
-                Segment::Video {
-                    grid: (3, 5, 9),
-                    sparsity: 0.6,
-                },
-                Segment::Dense(5),
-                Segment::Video {
-                    grid: (2, 4, 4),
-                    sparsity: 0.0,
-                },
-            ]
-        };
-        let spec = VsaSpec::new(&segs, tile, 2, d);
+        let spec = VsaSpec::new(&vsa_segments(odd), tile, 2, d);
         let n = spec.plan.seq * 2 * d;
         let (q, k, v, g) = (rng.normal(n), rng.normal(n), rng.normal(n), rng.normal(n));
         p.op(format!("vsa tile{tile} d{d} gate"), |r| {
@@ -1584,6 +1645,7 @@ fn ops<B: Backend>(p: &mut Pair<'_, B>, rng: &mut Rng) {
             );
         }
     }
+    vsa_sweep(p);
     // patchify / unpatchify with offsets.
     {
         let (c, t, h, w) = (6, 3, 6, 10);
@@ -2545,5 +2607,30 @@ mod tests {
             assert!(r.ok, "{} rel_err {}", r.name, r.rel_err);
         }
         assert!(res.len() > 60);
+    }
+
+    /// `vsa_sweep`'s premise on its replayed draws: rounding Q / K to bf16
+    /// (what a bf16 device selects from) moves one near-tie at a region's
+    /// cutoff per head-dim shape, and the f32 oracle then differs from the
+    /// bf16 one by the 2026-12-14 CUDA failures' amounts (4.77e-1 / 1.97e-1
+    /// gated), while V and the gate alone move it by bf16 noise.
+    #[test]
+    fn vsa_replay_draws_hold_a_top_k_near_tie() {
+        let mut rng = Rng::new(11_811_780_453_119_770_548);
+        for (tile, d, odd, flip) in [
+            (64usize, 32usize, false, false),
+            (128, 64, false, true),
+            (64, 128, true, true),
+        ] {
+            let spec = VsaSpec::new(&vsa_segments(odd), tile, 2, d);
+            let n = spec.plan.seq * 2 * d;
+            let (q, k, v, g) = (rng.normal(n), rng.normal(n), rng.normal(n), rng.normal(n));
+            let (qb, kb) = (bf16_all(&q), bf16_all(&k));
+            let (mut f32_out, mut bf16_qk) = (vec![0f32; n], vec![0f32; n]);
+            h3_cpu::vsa_reference(&q, &k, &v, Some(&g), &spec, &mut f32_out);
+            h3_cpu::vsa_reference(&qb, &kb, &v, Some(&g), &spec, &mut bf16_qk);
+            let e = rel(&bf16_qk, &f32_out);
+            assert_eq!(e > 0.1, flip, "tile{tile} d{d}: rel {e}");
+        }
     }
 }
