@@ -468,7 +468,11 @@ State and invariants only; the reasoning is in `docs/design.md`.
     f32, passes them). `vsa_sweep` replays those draws and three more seeds
     with Q / K rounded to bf16 (both sides select from the same values);
     an f32-Q/K sparse VSA case can fail a bf16 device on a tie, so give a
-    new case its own `Rng` and bf16 Q / K. Not yet confirmed on a GPU.
+    new case its own `Rng` and bf16 Q / K. On an RTX PRO 6000 Server
+    Edition (595.112.07, 600 W) `h3 check --backend cuda` passes 259 /
+    259; the probe fails only the replays against the f32-Q/K oracle
+    (`gpu-check.log`, `gpu-probe.log`). Metal runs the sweep's qk8 cases
+    at 1e-2 (`h3-metal/tests/conformance.rs`, cause open).
   Release decoders (`--vae-decoder FILE|DIR` on `generate` / `regen2k` /
   `serve`, replacing the VAE's own decoder; `vae.rs` `load_release_decoder`,
   `weights::DecoderFile::detect`): Trim's INT8 ConvRot LynnReal
