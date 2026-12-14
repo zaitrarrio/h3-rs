@@ -28,7 +28,7 @@ kernel void fw_attn_qk8(
         for (uint tok = 0u; tok < p[3]; tok++) {
             acc = acc + k[(h * p[3] + tok) * p[4] + tid.x];
         }
-        kmean[h * p[4] + tid.x] = precise::divide(acc, float(max(p[3], 1u)));
+        kmean[h * p[4] + tid.x] = acc / float(max(p[3], 1u));
         return;
     }
     if (p[5] == 3u) {
@@ -54,7 +54,7 @@ kernel void fw_attn_qk8(
         uint base = (h * p[3] + row0) * p[4];
         float sc = k8[h];
         float inv = 0.0f;
-        if (sc > 0.0f) { inv = precise::divide(1.0f, sc); }
+        if (sc > 0.0f) { inv = 1.0f / sc; }
         for (uint i = tid.x; i < rows * p[4]; i += 256u) {
             uint c = i % p[4];
             q8[base + i] = e4m3_decode(e4m3_sat((k[base + i] - kmean[h * p[4] + c]) * inv));
@@ -81,13 +81,13 @@ kernel void fw_attn_qk8(
         if (tid.x < s) { red[tid.x] = fmax(red[tid.x], red[tid.x + s]); }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
-    float sc = precise::divide(red[0], 127.0f);
+    float sc = red[0] / 127.0f;
     for (uint i = tid.x; i < total; i += 256u) {
         uint c = i % p[4];
         float v = 0.0f;
         if (p[5] == 1u) { v = q[base + i]; } else { v = k[base + i] - kmean[h * p[4] + c]; }
         float r = 0.0f;
-        if (sc > 0.0f) { r = clamp(rint(v * precise::divide(1.0f, sc)), -127.0f, 127.0f) * sc; }
+        if (sc > 0.0f) { r = clamp(rint(v * (1.0f / sc)), -127.0f, 127.0f) * sc; }
         if (p[5] == 1u) { q8[base + i] = r; } else { k8[base + i] = r; }
     }
 }

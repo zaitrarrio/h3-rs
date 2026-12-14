@@ -200,7 +200,7 @@ kernel void fw_vsa_qk8(
         for (uint tok = 0u; tok < p[1]; tok++) {
             acc = acc + k[(h * p[1] + tok) * p[2] + tid.x];
         }
-        kmean[h * p[2] + tid.x] = precise::divide(acc, float(p[1]));
+        kmean[h * p[2] + tid.x] = acc / float(p[1]);
         return;
     }
     uint t = wid.x;
@@ -226,16 +226,16 @@ kernel void fw_vsa_qk8(
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
-    float qs = precise::divide(redq[0], 127.0f);
-    float ks = precise::divide(redk[0], 127.0f);
+    float qs = redq[0] / 127.0f;
+    float ks = redk[0] / 127.0f;
     for (uint i = tid.x; i < total; i += 256u) {
         uint tok = slot[t * p[4] + i / p[2]];
         uint c = i % p[2];
         uint idx = (h * p[1] + tok) * p[2] + c;
         float qv = 0.0f;
         float kv = 0.0f;
-        if (qs > 0.0f) { qv = clamp(rint(q[idx] * precise::divide(1.0f, qs)), -127.0f, 127.0f) * qs; }
-        if (ks > 0.0f) { kv = clamp(rint((k[idx] - kmean[h * p[2] + c]) * precise::divide(1.0f, ks)), -127.0f, 127.0f) * ks; }
+        if (qs > 0.0f) { qv = clamp(rint(q[idx] * (1.0f / qs)), -127.0f, 127.0f) * qs; }
+        if (ks > 0.0f) { kv = clamp(rint((k[idx] - kmean[h * p[2] + c]) * (1.0f / ks)), -127.0f, 127.0f) * ks; }
         q8[idx] = qv;
         k8[idx] = kv;
     }
