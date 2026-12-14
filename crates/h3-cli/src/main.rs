@@ -1721,7 +1721,7 @@ fn generate<B: Backend>(
         .variant_dir
         .as_ref()
         .map(|d| d.join("vae"))
-        .filter(|p| p.is_dir() && r.variant.nvfp4)
+        .filter(|p| p.is_dir() && r.variant.variant_vae)
         .unwrap_or_else(|| model_dir.join("vae"));
     let vae_cfg = match std::fs::read(vae_dir.join("config.json")) {
         Ok(b) => VideoVaeConfig::from_json(&serde_json::from_slice(&b)?)?,

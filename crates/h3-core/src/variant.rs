@@ -97,6 +97,10 @@ pub struct Variant {
     pub tasks: Vec<Task>,
     /// The checkpoint stores NVFP4 block linears.
     pub nvfp4: bool,
+    /// The release's video VAE is its own `vae/` (LynnReal's lightweight
+    /// 26-block decoder, read from `--variant-dir/vae` when present), not the
+    /// base repo's.
+    pub variant_vae: bool,
     /// Pika's 480p / 768p bucket rules instead of the release canvas.
     pub pika_buckets: bool,
     /// Omni: keep rate of reference regions.
@@ -139,6 +143,7 @@ impl Variant {
                 adapters: vec![],
                 tasks: vec![Task::T2va, Task::Fl2va, Task::Ref2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -164,6 +169,7 @@ impl Variant {
                 }],
                 tasks: vec![Task::T2va, Task::Fl2va, Task::Ref2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -180,6 +186,7 @@ impl Variant {
                 adapters: vec![AdapterSpec { path: TURBO4_FL2V.into(), alpha: None, rank: None, task: None, strength: 1.0 }],
                 tasks: vec![Task::T2va, Task::Fl2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -196,6 +203,7 @@ impl Variant {
                 adapters: vec![AdapterSpec { path: TURBO4_REF2V.into(), alpha: None, rank: None, task: None, strength: 1.0 }],
                 tasks: vec![Task::Ref2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -212,6 +220,7 @@ impl Variant {
                 adapters: vec![AdapterSpec { path: TURBO8_FL2V.into(), alpha: None, rank: None, task: None, strength: 1.0 }],
                 tasks: vec![Task::T2va, Task::Fl2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -228,6 +237,7 @@ impl Variant {
                 adapters: vec![AdapterSpec { path: TURBO8_REF2V.into(), alpha: None, rank: None, task: None, strength: 1.0 }],
                 tasks: vec![Task::Ref2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -244,6 +254,7 @@ impl Variant {
                 adapters: vec![AdapterSpec { path: "adapter_model.safetensors".into(), alpha: Some(128.0), rank: Some(128), task: None, strength: 1.0 }],
                 tasks: vec![Task::T2va, Task::Fl2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -260,6 +271,7 @@ impl Variant {
                 adapters: vec![],
                 tasks: vec![Task::T2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -276,6 +288,7 @@ impl Variant {
                 adapters: vec![],
                 tasks: vec![Task::T2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -292,6 +305,7 @@ impl Variant {
                 adapters: vec![],
                 tasks: vec![Task::T2va],
                 nvfp4: true,
+                variant_vae: true,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -308,6 +322,92 @@ impl Variant {
                 adapters: vec![],
                 tasks: vec![Task::Ref2va],
                 nvfp4: false,
+                variant_vae: false,
+                pika_buckets: false,
+                reference_regions: true,
+            },
+            Variant {
+                name: "fasth3-trim-bf16".into(),
+                repo: "FastVideo/FastVideo-FastH3-Trim-8-Step".into(),
+                summary: "FastH3 Trim in bf16: 42 blocks, rank-16 AdaLN, the lightweight 26-block VAE decoder in bf16 (the release's INT8 copy is not read); V2 sampler; --weights mxfp8 / int8 quantize it at load".into(),
+                transformer_dir: "transformer".into(),
+                base_repo: BASE.into(),
+                config: H3Config::fasth3_trim(),
+                sampler: Sampler::Rungs(schedule::FASTH3_V2_RUNGS.to_vec()),
+                shifts: Shifts::FASTH3_V2,
+                vsa: Some(VsaPreset { sparsity: 0.8, tile: 64, ref_keep_rate: None }),
+                adapters: vec![],
+                tasks: vec![Task::T2va],
+                nvfp4: false,
+                variant_vae: true,
+                pika_buckets: false,
+                reference_regions: false,
+            },
+            Variant {
+                name: "fasth3-trim-fp8".into(),
+                repo: "FastVideo/FastVideo-FastH3-Trim-8-Step-FP8".into(),
+                summary: "FastH3 Trim FP8: the Trim's block linears as E4M3 with one f32 scale per output channel, run W8A16 (expanded at load; the release's per-token FP8 activations are not repeated); 26-block VAE; V2 sampler".into(),
+                transformer_dir: "transformer".into(),
+                base_repo: BASE.into(),
+                config: H3Config::fasth3_trim(),
+                sampler: Sampler::Rungs(schedule::FASTH3_V2_RUNGS.to_vec()),
+                shifts: Shifts::FASTH3_V2,
+                vsa: Some(VsaPreset { sparsity: 0.8, tile: 64, ref_keep_rate: None }),
+                adapters: vec![],
+                tasks: vec![Task::T2va],
+                nvfp4: false,
+                variant_vae: true,
+                pika_buckets: false,
+                reference_regions: false,
+            },
+            Variant {
+                name: "fasth3-qad-v2".into(),
+                repo: "FastVideo/FastH3-QAD-v2".into(),
+                summary: "FastH3 V2 after NVFP4 quantization-aware distillation: 50 blocks, attention q/k/v/out, VSA gate and FFN as NVFP4 W4A4 under the release's activation scales (unit, calibrated FFN), the lightweight 26-block VAE in bf16; V2 sampler".into(),
+                transformer_dir: "transformer".into(),
+                base_repo: BASE.into(),
+                config: H3Config::h3(),
+                sampler: Sampler::Rungs(schedule::FASTH3_V2_RUNGS.to_vec()),
+                shifts: Shifts::FASTH3_V2,
+                vsa: Some(VsaPreset { sparsity: 0.8, tile: 64, ref_keep_rate: None }),
+                adapters: vec![],
+                tasks: vec![Task::T2va],
+                nvfp4: true,
+                variant_vae: true,
+                pika_buckets: false,
+                reference_regions: false,
+            },
+            Variant {
+                name: "fasth3-omni-fp8".into(),
+                repo: "FastVideo/FastH3-Omni-FP8".into(),
+                summary: "FastH3 Omni FP8: the Omni DiT's block linears as E4M3 with one f32 scale per output channel, run W8A16 (expanded at load); PDD, VSA 0.9 tile 128, reference keep rate 0.1".into(),
+                transformer_dir: "transformer_ref".into(),
+                base_repo: BASE.into(),
+                config: H3Config::fasth3_omni(),
+                sampler: Sampler::Pdd { indices: (0..=8).map(|i| 4 * i).collect(), pdd_steps: 32 },
+                shifts: Shifts::H3,
+                vsa: Some(VsaPreset { sparsity: 0.9, tile: 128, ref_keep_rate: Some(0.1) }),
+                adapters: vec![],
+                tasks: vec![Task::Ref2va],
+                nvfp4: false,
+                variant_vae: false,
+                pika_buckets: false,
+                reference_regions: true,
+            },
+            Variant {
+                name: "fasth3-omni-nvfp4".into(),
+                repo: "FastVideo/FastH3-Omni-NVFP4-QAD".into(),
+                summary: "FastH3 Omni after NVFP4 quantization-aware distillation: attention q/k/v/out, VSA gate and FFN as NVFP4 W4A4 under the release's activation scales; base VAE (the release's NVFP4 VAE decoders are not read); PDD, VSA 0.9 tile 128, reference keep rate 0.1".into(),
+                transformer_dir: "transformer_ref".into(),
+                base_repo: BASE.into(),
+                config: H3Config::fasth3_omni(),
+                sampler: Sampler::Pdd { indices: (0..=8).map(|i| 4 * i).collect(), pdd_steps: 32 },
+                shifts: Shifts::H3,
+                vsa: Some(VsaPreset { sparsity: 0.9, tile: 128, ref_keep_rate: Some(0.1) }),
+                adapters: vec![],
+                tasks: vec![Task::Ref2va],
+                nvfp4: true,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: true,
             },
@@ -327,6 +427,7 @@ impl Variant {
                 ],
                 tasks: vec![Task::Fl2va, Task::Ref2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: true,
                 reference_regions: false,
             },
@@ -347,6 +448,7 @@ impl Variant {
                 ],
                 tasks: vec![Task::Fl2va, Task::Ref2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: true,
                 reference_regions: false,
             },
@@ -363,6 +465,7 @@ impl Variant {
                 adapters: vec![],
                 tasks: vec![Task::T2va, Task::Ref2va],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -384,6 +487,7 @@ impl Variant {
                 }],
                 tasks: vec![Task::Regen2k],
                 nvfp4: false,
+                variant_vae: false,
                 pika_buckets: false,
                 reference_regions: false,
             },
@@ -405,6 +509,11 @@ impl Variant {
             "v2" | "fasth3-8-step" | "8-step" => "fasth3-v2",
             "trim" | "nvfp4" => "fasth3-trim",
             "omni" | "pdd" => "fasth3-omni",
+            "trim-bf16" => "fasth3-trim-bf16",
+            "trim-fp8" | "fp8" => "fasth3-trim-fp8",
+            "qad" | "qad-v2" | "fasth3-qad" => "fasth3-qad-v2",
+            "omni-fp8" => "fasth3-omni-fp8",
+            "omni-nvfp4" | "omni-qad" => "fasth3-omni-nvfp4",
             "pika" | "pika-h3-flex" | "flex" => "pika-flex",
             "pika-plug" | "pika-4step" | "pika-draft" => "pika-plug4",
             "regen" | "regenerate-2k" | "2k" => "regen-2k",
@@ -643,5 +752,41 @@ mod tests {
         assert!(o.reference_regions);
         assert_eq!(o.forwards(), 8);
         assert_eq!(o.config.pdd_steps, Some(32));
+    }
+
+    #[test]
+    fn quantized_releases_match_their_contracts() {
+        // Each release's own `fastvideo_inference.json` (Trim / Trim-FP8 /
+        // QAD-v2 share the V2 one; the Omni FP8 / NVFP4-QAD the Omni one)
+        // leaves its preset as it is.
+        let v2 = r#"{"schema_version":"fasth3-inference-contract-v1","attention_backend":"VIDEO_SPARSE_ATTN_H3",
+            "audio_scheduler_shift":3.0,"dmd_denoising_steps":[999,874,749,624,500,375,250,125],
+            "video_scheduler_shift":10.0,"vsa_sparsity":0.8,"vsa_tile_size":64,
+            "quantization":"nvfp4_attention_mlp_gate_qad_linears"}"#;
+        let omni = r#"{"attention_backend":"VIDEO_SPARSE_ATTN_H3","audio_scheduler_shift":3.0,"model_type":"ref2va",
+            "pdd_step_indices":[0,4,8,12,16,20,24,28,32],"pdd_steps":32,"schema":"fasth3-inference-contract-v1",
+            "schema_version":"fasth3-inference-contract-v1","transformer_component":"transformer_ref",
+            "video_scheduler_shift":12.0,"vsa_ref_keep_rate":0.1,"vsa_sparsity":0.9,"vsa_tile_size":128}"#;
+        for (name, c, layers) in [
+            ("trim-bf16", v2, 42),
+            ("trim-fp8", v2, 42),
+            ("qad", v2, 50),
+            ("omni-fp8", omni, 50),
+            ("omni-nvfp4", omni, 50),
+        ] {
+            let v = Variant::by_name(name).unwrap();
+            let mut w = v.clone();
+            w.apply_contract(&serde_json::from_str(c).unwrap()).unwrap();
+            let key = |v: &Variant| {
+                format!(
+                    "{:?} {:?} {:?} {} {:?}",
+                    v.sampler, v.shifts, v.vsa, v.transformer_dir, v.config.pdd_steps
+                )
+            };
+            assert_eq!(key(&v), key(&w), "{name}");
+            assert_eq!((v.forwards(), v.config.layers), (8, layers), "{name}");
+        }
+        assert!(Variant::by_name("trim-fp8").unwrap().variant_vae);
+        assert!(!Variant::by_name("omni-nvfp4").unwrap().variant_vae);
     }
 }
