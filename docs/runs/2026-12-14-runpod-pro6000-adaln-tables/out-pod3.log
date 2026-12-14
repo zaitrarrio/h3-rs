@@ -1,0 +1,36 @@
+numpy ok
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 595.112.07, 600.00 W, 2430 MHz
+weights 0.3.0
+weights: 1 files (0 already complete), 11.89 GB moved of 11.89 GB in 45.6 s (0.26 GB/s), 21 slow GETs cut
+== verification (22:14:09)
+t32 fasth3-qad-v2 exit 0 99938 ms: 18 timesteps […] → /root/tables32/fasth3-qad-v2.adaln.safetensors (174.6 MB) in 86.0s
+ok /root/tables32/fasth3-qad-v2.adaln.safetensors: fasth3-qad-v2 T2va transformer, 18 timesteps (18 rows held), 50 blocks, 174.6 MB
+t32 h3-plug4 exit 0 236234 ms: 9 timesteps […] → /root/tables32/h3-plug4.adaln.safetensors (87.3 MB) in 221.2s
+ok /root/tables32/h3-plug4.adaln.safetensors: h3-plug4 T2va transformer, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+t32 h3-turbo8 exit 0 236612 ms: 17 timesteps […] → /root/tables32/h3-turbo8.adaln.safetensors (164.9 MB) in 221.6s
+ok /root/tables32/h3-turbo8.adaln.safetensors: h3-turbo8 T2va transformer, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+encode exit 0 24 s
+=== plug4-own
+plug4-own exit 0 wall 201339 ms peak 47165 MiB
+run 0: total 63.20s  prepare 0.07s  adaln 58.00s  denoise 3.17s (["0.80", "0.79", "0.79", "0.79"])  decode 1.75s  audio 0.18s
+wrote /root/res/plug4-own.y4m (124 frames 480x288) and /root/res/plug4-own.wav
+=== plug4-t32
+plug4-t32 exit 0 wall 133379 ms peak 46685 MiB
+run 0: total 5.18s  prepare 0.06s  adaln 0.00s  denoise 3.15s (["0.78", "0.79", "0.79", "0.79"])  decode 1.78s  audio 0.18s
+wrote /root/res/plug4-t32.y4m (124 frames 480x288) and /root/res/plug4-t32.wav
+plug4-own.y4m == plug4-t32.y4m (byte-identical)
+plug4-own.wav == plug4-t32.wav (byte-identical)
+=== qad-own
+qad-own exit 0 wall 107739 ms peak 18717 MiB
+run 0: total 67.85s  prepare 0.08s  adaln 63.39s  denoise 2.86s (["0.39", "0.35", "0.35", "0.35", "0.35", "0.35", "0.35", "0.35"])  decode 1.30s  audio 0.18s
+wrote /root/res/qad-own.y4m (124 frames 480x288) and /root/res/qad-own.wav
+=== qad-t32
+qad-t32 exit 0 wall 45087 ms peak 18495 MiB
+run 0: total 4.43s  prepare 0.08s  adaln 0.00s  denoise 2.85s (["0.38", "0.35", "0.35", "0.35", "0.35", "0.35", "0.35", "0.35"])  decode 1.31s  audio 0.18s
+wrote /root/res/qad-t32.y4m (124 frames 480x288) and /root/res/qad-t32.wav
+qad-own.y4m != qad-t32.y4m
+PSNR y:17.604362 u:31.045236 v:33.343961 average:22.073822 min:20.555971 max:24.079262
+qad-own.wav != qad-t32.wav
+packed 3023127 bytes
+F32 tables do not reproduce the own-table clips: stopping
+

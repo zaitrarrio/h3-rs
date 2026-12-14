@@ -180,10 +180,18 @@ reads to set the sampler and VSA.
 # AdaLN tables for the variant's timestep ladder: the 13 B modulation weights
 # are then never read again (174 MB for the 8-step ladders).
 h3 adaln-tables --variant fasth3-v2 --model-dir h3 --variant-dir fasth3-v2 --out v2.tables
+# Check a table file against a preset without reading any weights:
+h3 adaln-tables --variant fasth3-v2 --model-dir h3 --variant-dir fasth3-v2 --out v2.tables --check
 # A 4-bit DiT without the AdaLN weights: ~12 GB instead of 66 GB.
 h3 quantize --variant fasth3-v2 --model-dir h3 --variant-dir fasth3-v2 \
     --weights int4-hqq-g64 --skip-adaln --out fasth3-v2-int4.safetensors
 ```
+
+Tables are F16 unless `--f32`; an F16 table makes another sample of the
+scene than the run computing its own; `--f32` keeps the computed rows
+(it reproduced h3-plug4's run bit for bit, not every preset's).
+Every preset's tables are precomputed in R2 `fv-weights` under
+`weights/h3-rs/tables/` (`docs/runs/2026-12-14-runpod-pro6000-adaln-tables`).
 
 ComfyUI single-file checkpoints (`fastvideo_fasth3_trim_8step_nvfp4.safetensors`
 and the like) are read directly: `--transformer <file>`; their NVFP4 linears
