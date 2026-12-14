@@ -44,6 +44,8 @@ pub enum EncoderFormat {
     Bf16,
     /// Int8 weight-only, half the bytes; moves the embeddings slightly.
     Int8,
+    /// Int4 weight-only (HQQ, group 32, W4A16), about a quarter of the bytes.
+    Int4,
 }
 
 impl EncoderFormat {
@@ -51,6 +53,7 @@ impl EncoderFormat {
         match self {
             EncoderFormat::Bf16 => EncoderWeights::Bf16,
             EncoderFormat::Int8 => EncoderWeights::Int8,
+            EncoderFormat::Int4 => EncoderWeights::Int4,
         }
     }
 }
@@ -74,17 +77,25 @@ pub struct EncoderArgs {
     /// load (default: `<model-dir>/text_encoder_int8` when it exists).
     #[arg(long)]
     pub encoder_int8: Option<PathBuf>,
+    /// The pre-quantized int4 layers (`h3 quantize-encoder --encoder-weights
+    /// int4`), read with `--encoder-weights int4` (default:
+    /// `<model-dir>/text_encoder_int4` when it exists).
+    #[arg(long)]
+    pub encoder_int4: Option<PathBuf>,
 }
 
 impl EncoderArgs {
-    /// The int8 tree to read, if the format is int8 and one exists.
-    pub fn int8_tree(&self, model_dir: &Path) -> Option<PathBuf> {
-        if self.encoder_weights != EncoderFormat::Int8 {
-            return None;
-        }
-        self.encoder_int8
+    /// The quantized tree to read, if the format is int8 / int4 and one exists.
+    pub fn quant_tree(&self, model_dir: &Path) -> Option<PathBuf> {
+        let given = match self.encoder_weights {
+            EncoderFormat::Bf16 => return None,
+            EncoderFormat::Int8 => &self.encoder_int8,
+            EncoderFormat::Int4 => &self.encoder_int4,
+        };
+        let name = self.encoder_weights.weights().tree_name()?;
+        given
             .clone()
-            .or_else(|| Some(model_dir.join("text_encoder_int8")).filter(|d| d.is_dir()))
+            .or_else(|| Some(model_dir.join(format!("text_encoder_{name}"))).filter(|d| d.is_dir()))
     }
 }
 

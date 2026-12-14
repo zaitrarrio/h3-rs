@@ -11,7 +11,9 @@
 //! layer is read by a background thread with parallel reads while the
 //! device works. [`EncoderWeights::Int8`] keeps the linears as int8
 //! weight-only (`quant::Q8`, one scale per 128 input columns), half the
-//! bytes of bf16.
+//! bytes of bf16; [`EncoderWeights::Int4`] as the DiT's `--weights int4`
+//! (`quant::Q4`, HQQ-refined, an f16 scale and zero per 32 columns, kept
+//! packed as `quant::Q4Packed`), about a quarter.
 
 use crate::present::{Presentation, VisionBlock};
 use crate::vision::VisionInput;
@@ -19,7 +21,7 @@ use h3_core::{
     Error, Result,
     backend::{Act, Backend, Gate, HeadNorm, Modulation, Rope},
     config::Qwen3VlConfig,
-    quant::{Nvfp4, Q8, e4m3_to_f32},
+    quant::{Nvfp4, Q4, Q8, e4m3_to_f32},
     rope::{qwen3_mrope, qwen3_vision_rope},
     weights::{SafetensorsDir, WeightSource, bytes_to_f32},
 };
@@ -45,6 +47,24 @@ pub enum EncoderWeights {
     Bf16,
     /// Int8 weight-only (`Q8`): about half of bf16.
     Int8,
+    /// Int4 weight-only (`Q4`, HQQ, group [`ENCODER_Q4_GROUP`], W4A16): about
+    /// a quarter of bf16.
+    Int4,
+}
+
+/// The int4 encoder's group: the DiT's `--weights int4` default (`int4-g32`).
+pub const ENCODER_Q4_GROUP: usize = 32;
+
+impl EncoderWeights {
+    /// The pre-quantized tree's name next to `text_encoder/` and its
+    /// `h3.weights` metadata (`None` for bf16, which has no tree).
+    pub fn tree_name(self) -> Option<&'static str> {
+        match self {
+            EncoderWeights::Bf16 => None,
+            EncoderWeights::Int8 => Some("int8"),
+            EncoderWeights::Int4 => Some("int4"),
+        }
+    }
 }
 
 const LM: &str = "model.language_model";
@@ -201,24 +221,39 @@ fn finish(raw: Raw, rows: usize, cols: usize, w: EncoderWeights) -> HostWeight {
         (Raw::Bf16(v), EncoderWeights::Bf16) => HostWeight::Bf16(v),
         (Raw::F32(v), EncoderWeights::Bf16) => HostWeight::F32(v),
         (r, EncoderWeights::Int8) => HostWeight::Q8(Q8::quantize(&r.into_f32(), rows, cols)),
+        // Packed from the start: what every backend uploads, half the host
+        // bytes of one code per byte, and page-lockable for `Host`.
+        (r, EncoderWeights::Int4) => HostWeight::Q4Packed(
+            Q4::quantize(&r.into_f32(), rows, cols, ENCODER_Q4_GROUP, true).to_packed(),
+        ),
     }
 }
 
-/// A linear the int8 tree stores (`h3 quantize-encoder`): `<key>.weight.q8`
-/// + `.scale`, checked against the expected shape.
-fn tree_q8(
+/// A linear the quantized tree stores (`h3 quantize-encoder`): int8
+/// `<key>.weight.q8` + `.scale`, or int4 `.q4` + `.scale` + `.zero`, checked
+/// against the expected shape and the format asked for.
+fn tree_weight(
     tree: Option<&SafetensorsDir>,
     key: &str,
     rows: usize,
     cols: usize,
-) -> Result<Option<Q8>> {
+    w: EncoderWeights,
+) -> Result<Option<HostWeight>> {
+    use h3_core::quant::Stored;
     let Some(t) = tree else { return Ok(None) };
-    match t.stored(key)? {
-        Some(h3_core::quant::Stored::Q8(q)) if q.rows == rows && q.cols == cols => Ok(Some(q)),
-        Some(_) => Err(Error::Weights(format!(
-            "int8 encoder tree: `{key}` is not a [{rows}, {cols}] int8 linear"
+    match (t.stored(key)?, w) {
+        (Some(Stored::Q8(q)), EncoderWeights::Int8) if q.rows == rows && q.cols == cols => {
+            Ok(Some(HostWeight::Q8(q)))
+        }
+        (Some(Stored::Q4(q)), EncoderWeights::Int4) if q.rows == rows && q.cols == cols => {
+            Ok(Some(HostWeight::Q4Packed(q.to_packed())))
+        }
+        (Some(_), _) => Err(Error::Weights(format!(
+            "{} encoder tree: `{key}` is not a [{rows}, {cols}] {} linear",
+            w.tree_name().unwrap_or("bf16"),
+            w.tree_name().unwrap_or("bf16"),
         ))),
-        None => Ok(None),
+        (None, _) => Ok(None),
     }
 }
 
@@ -231,13 +266,8 @@ fn host_linear(
     cols: usize,
     w: EncoderWeights,
 ) -> Result<HostLinear> {
-    let stored = if w == EncoderWeights::Int8 {
-        tree_q8(tree, key, rows, cols)?
-    } else {
-        None
-    };
-    let hw = if let Some(q) = stored {
-        HostWeight::Q8(q)
+    let hw = if let Some(q) = tree_weight(tree, key, rows, cols, w)? {
+        q
     } else if !src.contains_raw(&format!("{key}.weight"))
         && src.contains_raw(&format!("{key}.weight_packed"))
     {
@@ -265,11 +295,9 @@ fn host_fused(
     w: EncoderWeights,
 ) -> Result<HostLinear> {
     let rows: usize = keys.iter().map(|k| k.1).sum();
-    if w == EncoderWeights::Int8
-        && let Some(q) = tree_q8(tree, fused, rows, cols)?
-    {
+    if let Some(q) = tree_weight(tree, fused, rows, cols, w)? {
         return Ok(HostLinear {
-            w: HostWeight::Q8(q),
+            w: q,
             b: None,
             rows,
             cols,
@@ -451,8 +479,8 @@ pub struct VisionTower<B: Backend> {
 pub struct Qwen3Vl<B: Backend> {
     pub cfg: Qwen3VlConfig,
     src: SafetensorsDir,
-    /// The pre-quantized int8 language linears (`h3 quantize-encoder`).
-    int8_tree: Option<SafetensorsDir>,
+    /// The pre-quantized int8 / int4 language linears (`h3 quantize-encoder`).
+    quant_tree: Option<SafetensorsDir>,
     layers: Vec<Slot<B>>,
     pub placement: Placement,
     pub weights: EncoderWeights,
@@ -467,7 +495,8 @@ pub struct Encoded {
 
 /// Bytes the first `cfg.output_layer` language layers take in `weights`'
 /// format (what a host copy or a resident encoder holds; int8 counts its
-/// codes and one f32 scale per 128 columns).
+/// codes and one f32 scale per 128 columns, int4 half a byte per code and an
+/// f32 scale and zero per 32 columns, as `quant::Q4Packed` holds them).
 pub fn language_bytes(src: &SafetensorsDir, cfg: &Qwen3VlConfig, weights: EncoderWeights) -> u64 {
     let mut total = 0u64;
     for name in src.names() {
@@ -493,27 +522,39 @@ pub fn language_bytes(src: &SafetensorsDir, cfg: &Qwen3VlConfig, weights: Encode
                 let elems = (shape[0] * shape[1]) as u64;
                 elems + elems / 128 * 4
             }
+            (
+                EncoderWeights::Int4,
+                2,
+                safetensors::Dtype::BF16 | safetensors::Dtype::F32 | safetensors::Dtype::F16,
+            ) => {
+                let elems = (shape[0] * shape[1]) as u64;
+                elems.div_ceil(2) + elems / ENCODER_Q4_GROUP as u64 * 8
+            }
             _ => n,
         };
     }
     total
 }
 
-/// Write the int8 tree: one safetensors file per language layer with its four
-/// (fused) linears as int8 codes + scales (`crate::export`'s `quant/1`
-/// names), loaded by `Qwen3Vl::open` with [`EncoderWeights::Int8`] in place
-/// of quantizing the bf16 checkpoint at every load. `on_layer(l, bytes)`
-/// reports progress.
-pub fn write_int8_tree(
+/// Write the quantized tree (`weights` int8 or int4): one safetensors file
+/// per language layer with its four (fused) linears as codes + scales (+
+/// zeros for int4; `crate::export`'s `quant/1` names), loaded by
+/// `Qwen3Vl::open` with the same [`EncoderWeights`] in place of quantizing
+/// the bf16 checkpoint at every load. `on_layer(l, bytes)` reports progress.
+pub fn write_tree(
     src: &SafetensorsDir,
     cfg: &Qwen3VlConfig,
+    weights: EncoderWeights,
     out: &std::path::Path,
     on_layer: &mut dyn FnMut(usize, usize),
 ) -> Result<()> {
-    use h3_core::export::{Tensor, f32_bytes, write};
+    use h3_core::export::{Tensor, f16_bytes, f32_bytes, write};
+    let Some(fmt) = weights.tree_name() else {
+        return Err(Error::Weights("bf16 has no quantized encoder tree".into()));
+    };
     std::fs::create_dir_all(out)?;
     for l in 0..cfg.output_layer {
-        let h = HostTextLayer::read(src, None, cfg, l, EncoderWeights::Int8)?;
+        let h = HostTextLayer::read(src, None, cfg, l, weights)?;
         let p = format!("{LM}.layers.{l}");
         let mut t: Vec<Tensor> = Vec::new();
         for (name, lin) in [
@@ -522,23 +563,49 @@ pub fn write_int8_tree(
             ("mlp.up_gate_proj", &h.gate_up),
             ("mlp.down_proj", &h.down),
         ] {
-            let HostWeight::Q8(q) = &lin.w else {
-                // An NVFP4 checkpoint linear stays NVFP4: read from the source.
-                continue;
-            };
             let key = format!("{p}.{name}.weight");
-            t.push((
-                format!("{key}.q8"),
-                safetensors::Dtype::I8,
-                vec![q.rows, q.cols],
-                q.q.iter().map(|&v| v as u8).collect(),
-            ));
-            t.push((
-                format!("{key}.scale"),
-                safetensors::Dtype::F32,
-                vec![q.rows, q.cols / q.group],
-                f32_bytes(&q.scales),
-            ));
+            match &lin.w {
+                HostWeight::Q8(q) => {
+                    t.push((
+                        format!("{key}.q8"),
+                        safetensors::Dtype::I8,
+                        vec![q.rows, q.cols],
+                        q.q.iter().map(|&v| v as u8).collect(),
+                    ));
+                    t.push((
+                        format!("{key}.scale"),
+                        safetensors::Dtype::F32,
+                        vec![q.rows, q.cols / q.group],
+                        f32_bytes(&q.scales),
+                    ));
+                }
+                HostWeight::Q4Packed(q) => {
+                    // The scales and zeros are f16 values already (`Q4::quantize`).
+                    let ng = q.cols / q.group;
+                    let (scales, zeros): (Vec<f32>, Vec<f32>) =
+                        q.sz.chunks(2).map(|c| (c[0], c[1])).unzip();
+                    t.push((
+                        format!("{key}.q4"),
+                        safetensors::Dtype::U8,
+                        vec![q.rows, q.cols / 2],
+                        q.packed[..(q.rows * q.cols).div_ceil(2)].to_vec(),
+                    ));
+                    t.push((
+                        format!("{key}.scale"),
+                        safetensors::Dtype::F16,
+                        vec![q.rows, ng],
+                        f16_bytes(&scales),
+                    ));
+                    t.push((
+                        format!("{key}.zero"),
+                        safetensors::Dtype::F16,
+                        vec![q.rows, ng],
+                        f16_bytes(&zeros),
+                    ));
+                }
+                // An NVFP4 checkpoint linear stays NVFP4: read from the source.
+                _ => continue,
+            }
         }
         let bytes: usize = t.iter().map(|x| x.3.len()).sum();
         let path = out.join(format!("layers-{l:02}.safetensors"));
@@ -548,7 +615,7 @@ pub fn write_int8_tree(
             &t,
             [
                 ("h3.format".to_string(), "quant/1".to_string()),
-                ("h3.weights".to_string(), "int8".to_string()),
+                ("h3.weights".to_string(), fmt.to_string()),
             ]
             .into(),
         )?;
@@ -556,6 +623,16 @@ pub fn write_int8_tree(
         on_layer(l, bytes);
     }
     Ok(())
+}
+
+/// [`write_tree`] in int8 (`h3 quantize-encoder`'s default).
+pub fn write_int8_tree(
+    src: &SafetensorsDir,
+    cfg: &Qwen3VlConfig,
+    out: &std::path::Path,
+    on_layer: &mut dyn FnMut(usize, usize),
+) -> Result<()> {
+    write_tree(src, cfg, EncoderWeights::Int8, out, on_layer)
 }
 
 impl<B: Backend> Qwen3Vl<B> {
@@ -567,12 +644,12 @@ impl<B: Backend> Qwen3Vl<B> {
         src: SafetensorsDir,
         placement: Placement,
         weights: EncoderWeights,
-        int8_tree: Option<SafetensorsDir>,
+        quant_tree: Option<SafetensorsDir>,
         vision: bool,
     ) -> Result<Self> {
-        let tree = int8_tree
+        let tree = quant_tree
             .as_ref()
-            .filter(|_| weights == EncoderWeights::Int8);
+            .filter(|_| weights != EncoderWeights::Bf16);
         let mut layers = Vec::with_capacity(cfg.output_layer);
         for l in 0..cfg.output_layer {
             layers.push(match placement {
@@ -595,7 +672,7 @@ impl<B: Backend> Qwen3Vl<B> {
         Ok(Self {
             cfg,
             src,
-            int8_tree,
+            quant_tree,
             layers,
             placement,
             weights,
@@ -1049,9 +1126,9 @@ impl<B: Backend> Qwen3Vl<B> {
         // background thread while the device runs the layer before it.
         let (src, weights) = (&self.src, self.weights);
         let tree = self
-            .int8_tree
+            .quant_tree
             .as_ref()
-            .filter(|_| weights == EncoderWeights::Int8);
+            .filter(|_| weights != EncoderWeights::Bf16);
         let read = move |l: usize| HostTextLayer::read(src, tree, cfg, l, weights);
         let stage = |h: &HostTextLayer| -> TextLayer<B> {
             be.prefetch_begin();
@@ -1357,6 +1434,97 @@ mod tests {
         let den: f64 = stream.iter().map(|a| (*a as f64).powi(2)).sum();
         let rel = (num / den).sqrt();
         assert!(rel > 0.0 && rel < 2e-2, "int8 relative error {rel}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn rel_err(a: &[f32], b: &[f32]) -> f64 {
+        let num: f64 = a.iter().zip(b).map(|(x, y)| ((x - y) as f64).powi(2)).sum();
+        let den: f64 = a.iter().map(|x| (*x as f64).powi(2)).sum();
+        (num / den).sqrt()
+    }
+
+    #[test]
+    fn int4_agrees_across_placements_and_stays_close() {
+        let cfg = Qwen3VlConfig::tiny();
+        let dir = std::env::temp_dir().join(format!("h3-qwen-q4-{}", std::process::id()));
+        let be = Cpu;
+        let tok = test_tokenizer();
+        let mut p = present_fl2va(&tok, "a red fox trots through fresh snow", &[]).unwrap();
+        for id in &mut p.ids {
+            *id %= cfg.vocab as u32;
+        }
+        let run = |pl: Placement, w: EncoderWeights, tree: Option<&std::path::Path>| {
+            Qwen3Vl::open(
+                &be,
+                cfg.clone(),
+                tiny_checkpoint_bf16(&dir),
+                pl,
+                w,
+                tree.map(|t| SafetensorsDir::open(t).unwrap()),
+                false,
+            )
+            .unwrap()
+            .encode(&be, &p, &[])
+            .unwrap()
+            .embeds
+        };
+        let bf16 = run(Placement::Resident, EncoderWeights::Bf16, None);
+        let q8 = run(Placement::Resident, EncoderWeights::Int8, None);
+        // Same bits in every placement: the same packed codes reach the device.
+        let q4 = run(Placement::Resident, EncoderWeights::Int4, None);
+        assert!(q4.iter().all(|v| v.is_finite()));
+        assert_eq!(q4, run(Placement::Host, EncoderWeights::Int4, None));
+        assert_eq!(q4, run(Placement::Stream, EncoderWeights::Int4, None));
+        // The stored int4 tree gives the bits quantizing at load gives.
+        let tree = dir.join("int4");
+        let mut layers = 0;
+        write_tree(
+            &tiny_checkpoint_bf16(&dir),
+            &cfg,
+            EncoderWeights::Int4,
+            &tree,
+            &mut |_, _| layers += 1,
+        )
+        .unwrap();
+        assert_eq!(layers, cfg.output_layer);
+        assert_eq!(
+            q4,
+            run(Placement::Resident, EncoderWeights::Int4, Some(&tree))
+        );
+        assert_eq!(
+            q4,
+            run(Placement::Stream, EncoderWeights::Int4, Some(&tree))
+        );
+        // A tree of the other format is refused, not misread.
+        let open_err = Qwen3Vl::open(
+            &be,
+            cfg.clone(),
+            tiny_checkpoint_bf16(&dir),
+            Placement::Resident,
+            EncoderWeights::Int8,
+            Some(SafetensorsDir::open(&tree).unwrap()),
+            false,
+        );
+        assert!(open_err.is_err());
+        // 4-bit moves the output more than int8. The tiny model's weights are
+        // uniform noise in groups of a whole row, the worst case for 16 levels
+        // (~1/15 of a weight per code against int8's ~1/254): 0.149 against
+        // int8's 0.011 here. The real encoder is measured in docs/runs.
+        let (r8, r4) = (rel_err(&bf16, &q8), rel_err(&bf16, &q4));
+        assert!(r4 > 0.0 && r4 < 0.25, "int4 relative error {r4}");
+        assert!(
+            r4 > r8,
+            "int4 {r4} should be further from bf16 than int8 {r8}"
+        );
+        // Host bytes: int4 is about a quarter of bf16 (codes + f32 scale/zero
+        // per 32 columns), int8 about half.
+        let src = tiny_checkpoint_bf16(&dir);
+        let (b16, b8, b4) = (
+            language_bytes(&src, &cfg, EncoderWeights::Bf16),
+            language_bytes(&src, &cfg, EncoderWeights::Int8),
+            language_bytes(&src, &cfg, EncoderWeights::Int4),
+        );
+        assert!(b4 < b8 && b8 < b16, "{b4} {b8} {b16}");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

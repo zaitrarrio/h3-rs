@@ -384,14 +384,18 @@ enum Cmd {
         #[command(flatten)]
         enc: encoder::EncoderArgs,
     },
-    /// Write the text encoder's language layers as int8 codes (`--encoder-weights
-    /// int8` then reads them instead of quantizing 64 GB of bf16 at every load).
+    /// Write the text encoder's language layers as int8 or int4 codes
+    /// (`--encoder-weights int8 | int4` then reads them instead of quantizing
+    /// 64 GB of bf16 at every load).
     QuantizeEncoder {
         #[arg(long)]
         model_dir: PathBuf,
-        /// Default `<model-dir>/text_encoder_int8`.
+        /// Default `<model-dir>/text_encoder_int8` (`_int4` for int4).
         #[arg(long)]
         out: Option<PathBuf>,
+        /// The tree's format (int8 or int4).
+        #[arg(long, value_enum, default_value_t = encoder::EncoderFormat::Int8)]
+        encoder_weights: encoder::EncoderFormat,
     },
     /// Precompute the AdaLN modulation tables for a variant's timestep ladder.
     AdalnTables {
@@ -1300,12 +1304,20 @@ fn main() -> Result<()> {
             test_input,
             work_dir,
         } => worker::run(test_input, work_dir)?,
-        Cmd::QuantizeEncoder { model_dir, out } => {
-            let out = out.unwrap_or_else(|| model_dir.join("text_encoder_int8"));
+        Cmd::QuantizeEncoder {
+            model_dir,
+            out,
+            encoder_weights,
+        } => {
+            let w = encoder_weights.weights();
+            let Some(name) = w.tree_name() else {
+                anyhow::bail!("quantize-encoder writes int8 or int4, not bf16");
+            };
+            let out = out.unwrap_or_else(|| model_dir.join(format!("text_encoder_{name}")));
             let src = SafetensorsDir::open(&model_dir.join("text_encoder"))?;
             let t0 = std::time::Instant::now();
             let mut total = 0usize;
-            h3_text::write_int8_tree(&src, &Qwen3VlConfig::h3(), &out, &mut |l, b| {
+            h3_text::write_tree(&src, &Qwen3VlConfig::h3(), w, &out, &mut |l, b| {
                 total += b;
                 eprintln!(
                     "layer {l}: {:.2} GB ({:.1}s)",
@@ -1567,7 +1579,7 @@ fn open_conditioner<B: Backend>(
     let tok = tokenizer_path(model_dir)?;
     let t0 = std::time::Instant::now();
     let weights = enc.encoder_weights.weights();
-    let tree = enc.int8_tree(model_dir);
+    let tree = enc.quant_tree(model_dir);
     let c = h3_text::Conditioner::open(
         be,
         &tok,
