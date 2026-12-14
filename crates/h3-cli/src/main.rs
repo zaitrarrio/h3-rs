@@ -138,9 +138,33 @@ struct AttnArgs {
     /// Decode with the fast (Sol-H3) VAE decoder instead of the released one: its `.safetensors` file or the Open-H3-Regenerate-2K tree (`vae_fast/`). Its block linears follow --decoder-weights.
     #[arg(long)]
     fast_vae: Option<PathBuf>,
+    /// Decode with a released replacement decoder instead of the VAE's own:
+    /// FastVideo's INT8 ConvRot LynnReal decoder
+    /// (`vae/minimax_h3_video_vae_int8_convrot.safetensors` of the FastH3 Trim
+    /// / QAD-v2 releases) or an NVFP4 decoder (`vae_decoder_nvfp4{,_fast}/
+    /// decoder-nvfp4.safetensors` of FastH3-Omni-NVFP4-QAD); a directory
+    /// holding one of them works too. The VAE's `post_quant_conv` comes from
+    /// the dense VAE when the file has none.
+    #[arg(long)]
+    vae_decoder: Option<PathBuf>,
     /// Tokens per FFN chunk (default: all).
     #[arg(long)]
     ffn_chunk: Option<usize>,
+}
+
+/// A released decoder file, or the one a directory holds.
+pub(crate) fn release_decoder_file(p: &Path) -> Result<PathBuf> {
+    if !p.is_dir() {
+        return Ok(p.to_path_buf());
+    }
+    [
+        "decoder-nvfp4.safetensors",
+        h3_core::weights::INT8_CONVROT_FILE,
+    ]
+    .iter()
+    .map(|f| p.join(f))
+    .find(|f| f.is_file())
+    .ok_or_else(|| anyhow!("no released decoder file in {}", p.display()))
 }
 
 impl AttnArgs {
@@ -161,6 +185,39 @@ impl AttnArgs {
             eprintln!(
                 "fast VAE decoder: {} in {:.1}s",
                 p.display(),
+                t0.elapsed().as_secs_f64()
+            );
+        }
+        Ok(())
+    }
+
+    /// Whether the VAE's own decoder is replaced (`--fast-vae`,
+    /// `--vae-decoder`) or not needed (a TAE preview).
+    fn own_decoder(&self, preview: bool) -> bool {
+        !preview && self.fast_vae.is_none() && self.vae_decoder.is_none()
+    }
+
+    /// `--vae-decoder`: load the released decoder into `vae` (not for a
+    /// TAE preview); `dense` is the VAE it belongs to.
+    fn attach_release_decoder<B: Backend>(
+        &self,
+        be: &B,
+        vae: &mut VideoVae<B>,
+        dense: &SafetensorsDir,
+        preview: bool,
+    ) -> Result<()> {
+        if let (Some(p), false) = (&self.vae_decoder, preview) {
+            if self.fast_vae.is_some() {
+                bail!("--vae-decoder and --fast-vae are two decoders; give one");
+            }
+            let t0 = std::time::Instant::now();
+            let file = release_decoder_file(p)?;
+            vae.load_release_decoder(be, &SafetensorsDir::open(&file)?, dense)?;
+            eprintln!(
+                "VAE decoder: {} ({}, {} blocks) in {:.1}s",
+                file.display(),
+                vae.decoder.as_ref().map_or("?", |d| d.kind),
+                vae.cfg.decoder_layers,
                 t0.elapsed().as_secs_f64()
             );
         }
@@ -361,9 +418,20 @@ enum Cmd {
         /// Decode each this many times (the first includes one-time setup).
         #[arg(long, default_value_t = 1)]
         repeat: usize,
-        /// Write base.y4m / fast.y4m here.
+        /// Write `<decoder>.y4m` per decoder here.
         #[arg(long)]
         out_dir: Option<PathBuf>,
+        /// Also decode with another dense VAE's decoder (a `vae/` directory
+        /// with its `config.json`, e.g. the FastH3 Trim's LynnReal); repeatable.
+        #[arg(long)]
+        vae_dir: Vec<PathBuf>,
+        /// Also decode with a released replacement decoder (INT8 ConvRot,
+        /// NVFP4; see `generate --vae-decoder`); repeatable.
+        #[arg(long)]
+        release_decoder: Vec<PathBuf>,
+        /// Also decode with TAEH3 (`taeh3.safetensors`).
+        #[arg(long)]
+        tae: Option<PathBuf>,
     },
     /// Encode text prompts with Qwen3-VL into a gallery (`serve --gallery`, `generate --embeds`).
     Encode {
@@ -998,6 +1066,9 @@ fn main() -> Result<()> {
             skip_base,
             repeat,
             out_dir,
+            vae_dir,
+            release_decoder,
+            tae,
         } => {
             let a = roundtrip::Args {
                 model_dir,
@@ -1009,6 +1080,9 @@ fn main() -> Result<()> {
                 skip_base,
                 repeat,
                 out_dir,
+                vae_dirs: vae_dir,
+                release_decoders: release_decoder,
+                tae,
             };
             with_backend!(backend, |be| roundtrip::run(&be, &a)?)
         }
@@ -1043,7 +1117,7 @@ fn main() -> Result<()> {
                 };
                 let placement = encoder::choose(
                     &be,
-                    &model_dir,
+                    &enc.text_dir(&model_dir),
                     mode,
                     enc.encoder_weights,
                     prompts.len() > 1,
@@ -1571,7 +1645,7 @@ fn open_conditioner<B: Backend>(
     let c = h3_text::Conditioner::open(
         be,
         &tok,
-        &model_dir.join("text_encoder"),
+        &enc.text_dir(model_dir),
         Qwen3VlConfig::h3(),
         placement,
         weights,
@@ -1598,7 +1672,11 @@ fn encode_text_cached<B: Backend>(
     let cache = match &enc.prompt_cache {
         Some(d) => Some(encoder::PromptCache::new(
             Some(d.clone()),
-            encoder::identity(model_dir, &tokenizer_path(model_dir)?, enc.encoder_weights)?,
+            encoder::identity(
+                &enc.text_dir(model_dir),
+                &tokenizer_path(model_dir)?,
+                enc.encoder_weights,
+            )?,
             text_dim,
         )?),
         None => None,
@@ -1611,7 +1689,13 @@ fn encode_text_cached<B: Backend>(
     if mode == encoder::EncoderMode::None {
         bail!("--encoder none and the prompt is not in the cache");
     }
-    let placement = encoder::choose(be, model_dir, mode, enc.encoder_weights, false)?;
+    let placement = encoder::choose(
+        be,
+        &enc.text_dir(model_dir),
+        mode,
+        enc.encoder_weights,
+        false,
+    )?;
     let p = open_conditioner(be, model_dir, placement, enc, false)?.encode_text(be, prompt)?;
     if let Some(c) = &cache {
         c.put(prompt, &p)?;
@@ -1777,15 +1861,17 @@ fn generate<B: Backend>(
         },
         &r.adapters,
     )?;
+    let vae_src = SafetensorsDir::open(&vae_dir)?;
     let mut vae = VideoVae::load_with(
         be,
         vae_cfg,
-        &SafetensorsDir::open(&vae_dir)?,
+        &vae_src,
         need_encoder,
-        !preview && attn.fast_vae.is_none(),
+        attn.own_decoder(preview),
         attn.decoder_weights,
     )?;
     attn.attach_fast_vae(be, &mut vae, preview)?;
+    attn.attach_release_decoder(be, &mut vae, &vae_src, preview)?;
     let audio_vae = AudioVae::load(
         be,
         AudioVaeConfig::h3(),
@@ -1892,7 +1978,13 @@ fn generate<B: Backend>(
         }
         (Some(p), _) => {
             let mode = enc.encoder.unwrap_or(encoder::EncoderMode::Auto);
-            let placement = encoder::choose(be, model_dir, mode, enc.encoder_weights, false)?;
+            let placement = encoder::choose(
+                be,
+                &enc.text_dir(model_dir),
+                mode,
+                enc.encoder_weights,
+                false,
+            )?;
             let cond = open_conditioner(be, model_dir, placement, enc, need_encoder)?;
             if !presented.is_empty() {
                 cond.encode_ref2va(be, p, &presented)?
@@ -2055,15 +2147,17 @@ fn regen2k<B: Backend>(
     // FastVideo's pipeline decodes with the base model's VAE (36-block
     // full-attention decoder); `--fast-vae` takes the release's `vae_fast/`
     // Sol decoder instead (`fast_vae.rs`).
+    let vae_src = SafetensorsDir::open(&model_dir.join("vae"))?;
     let mut vae = VideoVae::load_with(
         be,
         VideoVaeConfig::h3(),
-        &SafetensorsDir::open(&model_dir.join("vae"))?,
+        &vae_src,
         true,
-        attn.fast_vae.is_none(),
+        attn.own_decoder(false),
         attn.decoder_weights,
     )?;
     attn.attach_fast_vae(be, &mut vae, false)?;
+    attn.attach_release_decoder(be, &mut vae, &vae_src, false)?;
     let audio_vae = AudioVae::load(
         be,
         AudioVaeConfig::h3(),

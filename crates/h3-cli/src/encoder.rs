@@ -44,6 +44,10 @@ pub enum EncoderFormat {
     Bf16,
     /// Int8 weight-only, half the bytes; moves the embeddings slightly.
     Int8,
+    /// The FastH3 quantized releases' NVFP4 text encoder (FastVideo's
+    /// serialized NVFP4 Qwen3-VL, `--encoder-nvfp4`), its linears as stored,
+    /// W4A4 with unit activation scales.
+    Nvfp4,
 }
 
 impl EncoderFormat {
@@ -51,6 +55,7 @@ impl EncoderFormat {
         match self {
             EncoderFormat::Bf16 => EncoderWeights::Bf16,
             EncoderFormat::Int8 => EncoderWeights::Int8,
+            EncoderFormat::Nvfp4 => EncoderWeights::Nvfp4,
         }
     }
 }
@@ -74,9 +79,26 @@ pub struct EncoderArgs {
     /// load (default: `<model-dir>/text_encoder_int8` when it exists).
     #[arg(long)]
     pub encoder_int8: Option<PathBuf>,
+    /// The NVFP4 text encoder tree (a FastH3 quantized release's
+    /// `text_encoder/`), read with `--encoder-weights nvfp4` (default:
+    /// `<model-dir>/text_encoder_nvfp4`).
+    #[arg(long)]
+    pub encoder_nvfp4: Option<PathBuf>,
 }
 
 impl EncoderArgs {
+    /// The text encoder tree the format reads: the NVFP4 tree for `nvfp4`,
+    /// else `<model-dir>/text_encoder`.
+    pub fn text_dir(&self, model_dir: &Path) -> PathBuf {
+        match self.encoder_weights {
+            EncoderFormat::Nvfp4 => self
+                .encoder_nvfp4
+                .clone()
+                .unwrap_or_else(|| model_dir.join("text_encoder_nvfp4")),
+            _ => model_dir.join("text_encoder"),
+        }
+    }
+
     /// The int8 tree to read, if the format is int8 and one exists.
     pub fn int8_tree(&self, model_dir: &Path) -> Option<PathBuf> {
         if self.encoder_weights != EncoderFormat::Int8 {
@@ -100,7 +122,7 @@ const GB: u64 = 1 << 30;
 /// The placement for `mode` (`many`: the engine encodes many prompts).
 pub fn choose<B: Backend>(
     be: &B,
-    model_dir: &Path,
+    text_dir: &Path,
     mode: EncoderMode,
     format: EncoderFormat,
     many: bool,
@@ -111,7 +133,7 @@ pub fn choose<B: Backend>(
         EncoderMode::Resident => Placement::Resident,
         EncoderMode::Auto if !many => Placement::Stream,
         EncoderMode::Auto => {
-            let src = SafetensorsDir::open(&model_dir.join("text_encoder"))?;
+            let src = SafetensorsDir::open(text_dir)?;
             let need = h3_text::language_bytes(&src, &Qwen3VlConfig::h3(), format.weights());
             let reserve = std::env::var("H3_ENCODER_RESERVE_GB")
                 .ok()
@@ -144,12 +166,13 @@ pub fn choose<B: Backend>(
 }
 
 /// What identifies an encoder's output: tokenizer bytes, the text
-/// encoder's files (names, sizes, headers), the output layer, the format.
-pub fn identity(model_dir: &Path, tokenizer: &Path, format: EncoderFormat) -> Result<String> {
+/// encoder's files (names, sizes, headers) in `text_dir`, the output layer,
+/// the format.
+pub fn identity(text_dir: &Path, tokenizer: &Path, format: EncoderFormat) -> Result<String> {
     let mut h = Sha256::new();
     h.update(b"h3-prompt-cache v1\n");
     h.update(std::fs::read(tokenizer).with_context(|| format!("read {}", tokenizer.display()))?);
-    let dir = model_dir.join("text_encoder");
+    let dir = text_dir.to_path_buf();
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .with_context(|| format!("read {}", dir.display()))?
         .flatten()

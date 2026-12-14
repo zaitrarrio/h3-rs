@@ -9,10 +9,10 @@ use h3_core::{
     Error, Result,
     backend::{Act, Backend, Conv3dShape, ConvEpilogue, Gate, HeadNorm, Modulation, Pad, Rope},
     config::{PIXEL_MEAN, PIXEL_STD, VideoVaeConfig},
-    quant::{Mxfp8, Q8, WeightQuant},
+    quant::{Mxfp8, Nvfp4, Q8, WeightQuant, nvfp4_global, regular_hadamard},
     rng::Rng,
     rope::vae_decoder_rope,
-    weights::WeightSource,
+    weights::{DecoderFile, SafetensorsDir, WeightSource, comfy_quant_marker},
 };
 use rayon::prelude::*;
 
@@ -405,6 +405,14 @@ pub struct Decoder<B: Backend> {
     blocks: Vec<DecBlock<B>>,
     norm_out: Norm<B>,
     proj_out: Linear<B>,
+    /// ConvRot: the block linears' weights were rotated along their input by
+    /// a block-diagonal normalized regular Hadamard (`group` wide), so every
+    /// block linear's input is rotated the same way first (`x·H`, a linear
+    /// over the input viewed as `[rows · width / group, group]`; `H` is
+    /// symmetric, its entries `±1/√group` exact in bf16).
+    rot: Option<(B::Weight, usize)>,
+    /// What the decoder was read from (`released`, `int8-convrot`, `nvfp4`).
+    pub kind: &'static str,
 }
 
 pub struct VideoVae<B: Backend> {
@@ -611,6 +619,284 @@ impl<B: Backend> VideoVae<B> {
             blocks,
             norm_out: load_norm(be, src, "decoder.norm_out", dd)?,
             proj_out: load_plain(be, src, "decoder.proj_out", out_dim, dd, true)?,
+            rot: None,
+            kind: "released",
+        })
+    }
+
+    /// Replace the decoder with a released decoder file ([`DecoderFile`]):
+    /// FastVideo's INT8 ConvRot LynnReal overlay (its own block linears,
+    /// `x_embedder`, norms, registers and `proj_out`; `post_quant_conv` from
+    /// `dense`, the VAE it overlays) or a pre-packed NVFP4 decoder (every
+    /// decoder tensor and `post_quant_conv` from the file; the depth is the
+    /// file's `student_layers`). The block linears stay as stored: int8
+    /// codes with their per-row scales (W8A16 here; the release quantizes
+    /// the activations per row on CUDA), NVFP4 codes with one tensor scale
+    /// per q / k / v part, W4A4 under the file's activation scale
+    /// (`H3_NVFP4_A4=0`: W4A16).
+    pub fn load_release_decoder(
+        &mut self,
+        be: &B,
+        file: &SafetensorsDir,
+        dense: &dyn WeightSource,
+    ) -> Result<()> {
+        let kind = DecoderFile::detect(file)?.ok_or_else(|| {
+            Error::Msg("not a released decoder file (INT8 ConvRot or NVFP4 packed)".into())
+        })?;
+        let dec = match kind {
+            DecoderFile::Int8 { rotation } => {
+                // The depth is the file's (LynnReal: 26 blocks).
+                let layers = file
+                    .names()
+                    .filter(|n| {
+                        n.starts_with("decoder.transformer_blocks.")
+                            && n.ends_with(".attn.to_qkv.weight")
+                    })
+                    .count();
+                if layers == 0 {
+                    return Err(Error::Msg("INT8 decoder without blocks".into()));
+                }
+                self.cfg.decoder_layers = layers;
+                Self::load_int8_decoder(be, &self.cfg, file, dense, rotation)?
+            }
+            DecoderFile::Nvfp4 {
+                layers,
+                act,
+                rotation,
+                skip_blocks,
+            } => {
+                self.cfg.decoder_layers = layers;
+                Self::load_nvfp4_decoder(be, &self.cfg, file, &act, rotation, &skip_blocks)?
+            }
+        };
+        self.decoder = Some(dec);
+        Ok(())
+    }
+
+    fn hadamard(be: &B, group: usize) -> Result<(B::Weight, usize)> {
+        let h = regular_hadamard(group)
+            .ok_or_else(|| Error::Msg(format!("rotation group {group} is not a power of 4")))?;
+        Ok((be.weight(&h, group, group), group))
+    }
+
+    fn load_int8_decoder(
+        be: &B,
+        cfg: &VideoVaeConfig,
+        f: &SafetensorsDir,
+        dense: &dyn WeightSource,
+        rotation: Option<usize>,
+    ) -> Result<Decoder<B>> {
+        let dd = cfg.decoder_dim();
+        let ff = cfg.decoder_ffn_mult * dd;
+        let (heads, hd) = (cfg.decoder_heads, cfg.decoder_head_dim);
+        let lz = cfg.latent_channels;
+        if let Some(g) = rotation
+            && (!dd.is_multiple_of(g) || !ff.is_multiple_of(g))
+        {
+            return Err(Error::Msg(format!(
+                "ConvRot group {g} does not divide the decoder widths {dd} / {ff}"
+            )));
+        }
+        // `{key}.weight` I8 [rows, cols] + `.weight_scale` [rows, 1] + `.bias`,
+        // rows reordered by `perm` (stored row of each output row).
+        let int8 = |key: &str,
+                    rows: usize,
+                    cols: usize,
+                    perm: &dyn Fn(usize) -> usize|
+         -> Result<Linear<B>> {
+            let m = comfy_quant_marker(f, &format!("{key}.comfy_quant"))?;
+            let rot = (m.get("convrot").and_then(|v| v.as_bool()) == Some(true)).then(|| {
+                m.get("convrot_groupsize")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(256) as usize
+            });
+            if m.get("format").and_then(|v| v.as_str()) != Some("int8_tensorwise")
+                || rot != rotation
+            {
+                return Err(Error::Msg(format!(
+                    "{key}: comfy_quant {m} differs from block 0's"
+                )));
+            }
+            let (dt, shape, codes) = f.raw(&format!("{key}.weight"))?;
+            if dt != safetensors::Dtype::I8 || shape != [rows, cols] {
+                return Err(Error::Msg(format!(
+                    "{key}.weight is {dt:?} {shape:?}, expected I8 [{rows}, {cols}]"
+                )));
+            }
+            let scale = f.get(&format!("{key}.weight_scale"), &[rows])?;
+            let bias = f.get(&format!("{key}.bias"), &[rows])?;
+            let mut q = Vec::with_capacity(rows * cols);
+            let (mut sc, mut b) = (Vec::with_capacity(rows), Vec::with_capacity(rows));
+            for r in 0..rows {
+                let s = perm(r);
+                q.extend(codes[s * cols..(s + 1) * cols].iter().map(|&c| c as i8));
+                sc.push(scale[s]);
+                b.push(bias[s]);
+            }
+            let q8 = Q8 {
+                q,
+                scales: sc,
+                rows,
+                cols,
+                group: cols,
+            };
+            Ok(Linear {
+                w: be.weight_q8(&q8),
+                b: Some(be.upload(&b)),
+                rows,
+                cols,
+                lora: None,
+            })
+        };
+        let mut blocks = Vec::new();
+        for l in 0..cfg.decoder_layers {
+            let p = format!("decoder.transformer_blocks.{l}");
+            blocks.push(DecBlock {
+                norm1: be.upload(&f.get(&format!("{p}.norm1.weight"), &[dd])?),
+                // ComfyUI fuses q / k / v per head (`[h][q|k|v][d]`); ours are
+                // stacked `[q|k|v][h][d]`.
+                qkv: int8(&format!("{p}.attn.to_qkv"), 3 * dd, dd, &|r| {
+                    let (part, rest) = (r / dd, r % dd);
+                    let (h, d) = (rest / hd, rest % hd);
+                    (h * 3 + part) * hd + d
+                })?,
+                out: int8(&format!("{p}.attn.to_out"), dd, dd, &|r| r)?,
+                scale1: be.upload(&f.get(&format!("{p}.scale1"), &[dd])?),
+                norm2: be.upload(&f.get(&format!("{p}.norm2.weight"), &[dd])?),
+                // ComfyUI's `[gate | value]` becomes `[value | gate]`.
+                ff_in: int8(&format!("{p}.ff.w1"), 2 * ff, dd, &|r| (r + ff) % (2 * ff))?,
+                ff_out: int8(&format!("{p}.ff.w2"), dd, ff, &|r| r)?,
+                scale2: be.upload(&f.get(&format!("{p}.scale2"), &[dd])?),
+            });
+        }
+        let _ = heads;
+        let out_dim =
+            cfg.in_channels * cfg.temporal_ratio() * cfg.spatial_ratio() * cfg.spatial_ratio();
+        Ok(Decoder {
+            post_quant_conv: load_conv(be, dense, "post_quant_conv", lz, lz, 1)?,
+            proj_in: load_plain(be, f, "decoder.x_embedder", dd, lz, true)?,
+            register_tokens: f.get(
+                "decoder.register_tokens",
+                &[1, cfg.decoder_register_tokens, dd],
+            )?,
+            blocks,
+            norm_out: load_norm(be, f, "decoder.norm_out", dd)?,
+            proj_out: load_plain(be, f, "decoder.proj_out", out_dim, dd, true)?,
+            rot: rotation.map(|g| Self::hadamard(be, g)).transpose()?,
+            kind: "int8-convrot",
+        })
+    }
+
+    fn load_nvfp4_decoder(
+        be: &B,
+        cfg: &VideoVaeConfig,
+        f: &SafetensorsDir,
+        act: &str,
+        rotation: Option<usize>,
+        skip: &[usize],
+    ) -> Result<Decoder<B>> {
+        let dd = cfg.decoder_dim();
+        let ff = cfg.decoder_ffn_mult * dd;
+        let lz = cfg.latent_channels;
+        let act4 = std::env::var("H3_NVFP4_A4").as_deref() != Ok("0");
+        // One NVFP4 linear (`None` for a block the export kept dense).
+        let nv = |key: &str, rows: usize, cols: usize| -> Result<Option<Nvfp4>> {
+            let pk = format!("{key}.packed_weight");
+            if !f.contains_raw(&pk) {
+                return Ok(None);
+            }
+            let (dt, shape, packed) = f.raw(&pk)?;
+            if dt != safetensors::Dtype::U8 || shape != [rows, cols / 2] {
+                return Err(Error::Msg(format!(
+                    "{pk} is {dt:?} {shape:?}, expected U8 [{rows}, {}]",
+                    cols / 2
+                )));
+            }
+            let (_, _, sw) = f.raw(&format!("{key}.weight_inv_scale"))?;
+            let gsf = f.scalar(&format!("{key}.weight_global_sf"))?;
+            let act_scale = match act {
+                "unit" => Some(1.0),
+                "static" => Some(nvfp4_global(f.scalar(&format!("{key}.input_amax"))?).0),
+                _ => None,
+            };
+            Ok(Some(Nvfp4 {
+                act4,
+                act_scale,
+                ..Nvfp4::from_stored(packed, sw, 1.0 / gsf, rows, cols, false)
+            }))
+        };
+        let lin = |keys: &[&str], rows: usize, cols: usize, l: usize| -> Result<Linear<B>> {
+            let mut b = Vec::with_capacity(rows * keys.len());
+            for k in keys {
+                b.extend(f.get(&format!("{k}.bias"), &[rows])?);
+            }
+            let total = rows * keys.len();
+            let w = if skip.contains(&l) {
+                let mut w = Vec::with_capacity(total * cols);
+                for k in keys {
+                    w.extend(f.get(&format!("{k}.weight"), &[rows, cols])?);
+                }
+                be.weight(&w, total, cols)
+            } else {
+                let parts = keys
+                    .iter()
+                    .map(|k| {
+                        nv(k, rows, cols)?
+                            .ok_or_else(|| Error::Msg(format!("{k}: no packed_weight")))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                be.weight_nvfp4(&Nvfp4::concat(parts).expect("parts of one decoder block"))
+            };
+            Ok(Linear {
+                w,
+                b: Some(be.upload(&b)),
+                rows: total,
+                cols,
+                lora: None,
+            })
+        };
+        let mut blocks = Vec::new();
+        for l in 0..cfg.decoder_layers {
+            let p = format!("decoder.transformer_blocks.{l}");
+            let (q, k, v) = (
+                format!("{p}.attn.to_q"),
+                format!("{p}.attn.to_k"),
+                format!("{p}.attn.to_v"),
+            );
+            blocks.push(DecBlock {
+                norm1: be.upload(&f.get(&format!("{p}.norm1.weight"), &[dd])?),
+                qkv: lin(&[&q, &k, &v], dd, dd, l)?,
+                out: lin(&[&format!("{p}.attn.to_out.0")], dd, dd, l)?,
+                scale1: be.upload(&f.get(&format!("{p}.scale1"), &[dd])?),
+                norm2: be.upload(&f.get(&format!("{p}.norm2.weight"), &[dd])?),
+                ff_in: lin(&[&format!("{p}.ff.net.0.proj")], 2 * ff, dd, l)?,
+                ff_out: lin(&[&format!("{p}.ff.net.2")], dd, ff, l)?,
+                scale2: be.upload(&f.get(&format!("{p}.scale2"), &[dd])?),
+            });
+        }
+        if f.contains_raw(&format!(
+            "decoder.transformer_blocks.{}.norm1.weight",
+            cfg.decoder_layers
+        )) {
+            return Err(Error::Msg(format!(
+                "the NVFP4 decoder has more than its {} student layers",
+                cfg.decoder_layers
+            )));
+        }
+        let out_dim =
+            cfg.in_channels * cfg.temporal_ratio() * cfg.spatial_ratio() * cfg.spatial_ratio();
+        Ok(Decoder {
+            post_quant_conv: load_conv(be, f, "post_quant_conv", lz, lz, 1)?,
+            proj_in: load_plain(be, f, "decoder.proj_in", dd, lz, true)?,
+            register_tokens: f.get(
+                "decoder.register_tokens",
+                &[1, cfg.decoder_register_tokens, dd],
+            )?,
+            blocks,
+            norm_out: load_norm(be, f, "decoder.norm_out", dd)?,
+            proj_out: load_plain(be, f, "decoder.proj_out", out_dim, dd, true)?,
+            rot: rotation.map(|g| Self::hadamard(be, g)).transpose()?,
+            kind: "nvfp4",
         })
     }
 
@@ -904,6 +1190,9 @@ impl<B: Backend> VideoVae<B> {
         let ff = cfg.decoder_ffn_mult * dd;
         let (hid, hid2) = (be.alloc(rows * 2 * ff), be.alloc(rows * ff));
         let eps = cfg.decoder_norm_eps;
+        // ConvRot's rotated inputs (one scratch: each is consumed by the
+        // next linear before the following rotation is queued).
+        let rscratch = dec.rot.as_ref().map(|_| be.alloc(rows * ff));
         for bl in &dec.blocks {
             be.rms_norm(
                 &hbuf,
@@ -915,7 +1204,7 @@ impl<B: Backend> VideoVae<B> {
                 &normed,
             );
             be.linear(
-                &normed,
+                rotated(be, &dec.rot, &rscratch, &normed, rows, dd),
                 0,
                 rows,
                 &bl.qkv.w,
@@ -930,7 +1219,7 @@ impl<B: Backend> VideoVae<B> {
             be.head_split(&qkv, rows, 3 * dd, 2 * dd, heads, hd, None, None, &v);
             be.attention(&q, &k, &v, heads, heads, rows, rows, hd, false, &attn);
             be.linear(
-                &attn,
+                rotated(be, &dec.rot, &rscratch, &attn, rows, dd),
                 0,
                 rows,
                 &bl.out.w,
@@ -951,7 +1240,7 @@ impl<B: Backend> VideoVae<B> {
                 &normed,
             );
             be.linear(
-                &normed,
+                rotated(be, &dec.rot, &rscratch, &normed, rows, dd),
                 0,
                 rows,
                 &bl.ff_in.w,
@@ -962,7 +1251,7 @@ impl<B: Backend> VideoVae<B> {
             );
             be.swiglu(&hid, rows, ff, &hid2);
             be.linear(
-                &hid2,
+                rotated(be, &dec.rot, &rscratch, &hid2, rows, ff),
                 0,
                 rows,
                 &bl.ff_out.w,
@@ -1208,6 +1497,26 @@ impl<B: Backend> VideoVae<B> {
 }
 
 /// `(p − mean) / std` per channel, in place.
+/// A block linear's input: `x` itself, or (ConvRot) `x · H` per `group`
+/// columns written into `scratch`.
+fn rotated<'a, B: Backend>(
+    be: &B,
+    rot: &Option<(B::Weight, usize)>,
+    scratch: &'a Option<B::Buf>,
+    x: &'a B::Buf,
+    rows: usize,
+    width: usize,
+) -> &'a B::Buf {
+    match (rot, scratch) {
+        (Some((h, g)), Some(s)) => {
+            debug_assert!(width.is_multiple_of(*g));
+            be.linear(x, 0, rows * width / g, h, None, Act::None, s, 0);
+            s
+        }
+        _ => x,
+    }
+}
+
 pub fn normalize_pixels(x: &mut Volume) {
     let scale: Vec<f32> = PIXEL_STD.iter().map(|s| 1.0 / s).collect();
     let shift: Vec<f32> = PIXEL_MEAN
@@ -1616,5 +1925,303 @@ mod tests {
         let a = split.decode_clip(&be, &z, None).unwrap();
         let b = fused.decode_clip(&be, &z, None).unwrap();
         assert_eq!(a.data, b.data);
+    }
+
+    /// The tiny VAE's decoder written as a released replacement file:
+    /// `int8` = ComfyUI `int8_tensorwise` + ConvRot (group 16, per-head fused
+    /// QKV, `[gate | value]` FFN), else FastVideo's packed NVFP4 decoder.
+    /// `scramble` writes the INT8 file without the layout changes (what a
+    /// loader that skipped them would read).
+    fn release_file(int8: bool, scramble: bool) -> std::path::PathBuf {
+        use h3_core::export::{Tensor, f32_bytes, write};
+        use h3_core::quant::{nvfp4_block, rotate_groups};
+        use safetensors::Dtype;
+        let cfg = VideoVaeConfig::tiny();
+        let src = Synthetic { seed: 11 };
+        let (dd, lz) = (cfg.decoder_dim(), cfg.latent_channels);
+        let ff = cfg.decoder_ffn_mult * dd;
+        let hd = cfg.decoder_head_dim;
+        let g = 16;
+        let h = regular_hadamard(g).unwrap();
+        let out_dim =
+            cfg.in_channels * cfg.temporal_ratio() * cfg.spatial_ratio() * cfg.spatial_ratio();
+        let mut t: Vec<Tensor> = Vec::new();
+        let f32t = |n: String, shape: Vec<usize>, v: &[f32]| -> Tensor {
+            (n, Dtype::F32, shape, f32_bytes(v))
+        };
+        let get = |n: &str, shape: &[usize]| src.get(n, shape).unwrap();
+        let marker = |t: &mut Vec<Tensor>, key: &str| {
+            let mut m =
+                br#"{"format": "int8_tensorwise", "convrot": true, "convrot_groupsize": 16}"#
+                    .to_vec();
+            m.resize(80, 0);
+            t.push((format!("{key}.comfy_quant"), Dtype::U8, vec![80], m));
+        };
+        // One INT8 linear from diffusers rows `w` / `b`, stored row `i` being
+        // diffusers row `from(i)`.
+        let i8_lin = |t: &mut Vec<Tensor>,
+                      key: &str,
+                      w: &[f32],
+                      b: &[f32],
+                      rows: usize,
+                      cols: usize,
+                      from: &dyn Fn(usize) -> usize| {
+            let rot = rotate_groups(w, cols, g, &h);
+            let (mut q, mut sc, mut bb) = (Vec::new(), Vec::new(), Vec::new());
+            for i in 0..rows {
+                let r = if scramble { i } else { from(i) };
+                let row = &rot[r * cols..][..cols];
+                let s = row.iter().fold(0f32, |m, v| m.max(v.abs())) / 127.0;
+                q.extend(
+                    row.iter()
+                        .map(|v| (v / s).round().clamp(-127.0, 127.0) as i8 as u8),
+                );
+                sc.push(s);
+                bb.push(b[r]);
+            }
+            t.push((format!("{key}.weight"), Dtype::I8, vec![rows, cols], q));
+            t.push(f32t(format!("{key}.weight_scale"), vec![rows, 1], &sc));
+            t.push(f32t(format!("{key}.bias"), vec![rows], &bb));
+            marker(t, key);
+        };
+        let nvfp4 =
+            |t: &mut Vec<Tensor>, key: &str, w: &[f32], b: &[f32], rows: usize, cols: usize| {
+                let amax = w.iter().fold(0f32, |m, v| m.max(v.abs()));
+                let gsf = 2688.0 / amax;
+                let groups = cols / 16;
+                let (rp, gp) = (rows.div_ceil(128) * 128, groups.div_ceil(4) * 4);
+                let mut sw = vec![0u8; rp * gp];
+                let mut packed = vec![0u8; rows * cols / 2];
+                for r in 0..rows {
+                    for gi in 0..groups {
+                        let (s, codes) = nvfp4_block(&w[r * cols + gi * 16..][..16], gsf);
+                        sw[Nvfp4::swizzled_index(
+                            r / 128,
+                            gi / 4,
+                            r % 32,
+                            (r % 128) / 32,
+                            gi % 4,
+                            gp / 4,
+                        )] = s;
+                        for (j, c) in codes.iter().enumerate() {
+                            let col = gi * 16 + j;
+                            packed[(r * cols + col) / 2] |= c << (4 * (col % 2));
+                        }
+                    }
+                }
+                t.push((
+                    format!("{key}.packed_weight"),
+                    Dtype::U8,
+                    vec![rows, cols / 2],
+                    packed,
+                ));
+                t.push((
+                    format!("{key}.weight_inv_scale"),
+                    Dtype::U8,
+                    vec![rp, gp],
+                    sw,
+                ));
+                t.push(f32t(format!("{key}.weight_global_sf"), vec![], &[gsf]));
+                t.push(f32t(format!("{key}.input_amax"), vec![], &[1.0]));
+                t.push(f32t(format!("{key}.bias"), vec![rows], b));
+            };
+        for l in 0..cfg.decoder_layers {
+            let p = format!("decoder.transformer_blocks.{l}");
+            for n in ["norm1.weight", "norm2.weight", "scale1", "scale2"] {
+                t.push(f32t(
+                    format!("{p}.{n}"),
+                    vec![dd],
+                    &get(&format!("{p}.{n}"), &[dd]),
+                ));
+            }
+            let lin = |m: &str, rows: usize, cols: usize| {
+                (
+                    get(&format!("{p}.{m}.weight"), &[rows, cols]),
+                    get(&format!("{p}.{m}.bias"), &[rows]),
+                )
+            };
+            let ((qw, qb), (kw, kb), (vw, vb)) = (
+                lin("attn.to_q", dd, dd),
+                lin("attn.to_k", dd, dd),
+                lin("attn.to_v", dd, dd),
+            );
+            let (ow, ob) = lin("attn.to_out.0", dd, dd);
+            let (iw, ib) = lin("ff.net.0.proj", 2 * ff, dd);
+            let (fw, fb) = lin("ff.net.2", dd, ff);
+            if int8 {
+                let w = [qw, kw, vw].concat();
+                let b = [qb, kb, vb].concat();
+                // Stored `[h][q|k|v][d]` → diffusers `[q|k|v][h][d]`.
+                i8_lin(
+                    &mut t,
+                    &format!("{p}.attn.to_qkv"),
+                    &w,
+                    &b,
+                    3 * dd,
+                    dd,
+                    &|i| {
+                        let (h, rest) = (i / (3 * hd), i % (3 * hd));
+                        (rest / hd) * dd + h * hd + rest % hd
+                    },
+                );
+                i8_lin(
+                    &mut t,
+                    &format!("{p}.attn.to_out"),
+                    &ow,
+                    &ob,
+                    dd,
+                    dd,
+                    &|i| i,
+                );
+                i8_lin(&mut t, &format!("{p}.ff.w1"), &iw, &ib, 2 * ff, dd, &|i| {
+                    (i + ff) % (2 * ff)
+                });
+                i8_lin(&mut t, &format!("{p}.ff.w2"), &fw, &fb, dd, ff, &|i| i);
+            } else {
+                for (m, w, b) in [
+                    ("to_q", &qw, &qb),
+                    ("to_k", &kw, &kb),
+                    ("to_v", &vw, &vb),
+                    ("to_out.0", &ow, &ob),
+                ] {
+                    nvfp4(&mut t, &format!("{p}.attn.{m}"), w, b, dd, dd);
+                }
+                nvfp4(&mut t, &format!("{p}.ff.net.0.proj"), &iw, &ib, 2 * ff, dd);
+                nvfp4(&mut t, &format!("{p}.ff.net.2"), &fw, &fb, dd, ff);
+            }
+        }
+        let pin = if int8 {
+            "decoder.x_embedder"
+        } else {
+            "decoder.proj_in"
+        };
+        t.push(f32t(
+            format!("{pin}.weight"),
+            vec![dd, lz],
+            &get("decoder.proj_in.weight", &[dd, lz]),
+        ));
+        t.push(f32t(
+            format!("{pin}.bias"),
+            vec![dd],
+            &get("decoder.proj_in.bias", &[dd]),
+        ));
+        let reg = [1, cfg.decoder_register_tokens, dd];
+        t.push(f32t(
+            "decoder.register_tokens".into(),
+            reg.to_vec(),
+            &get("decoder.register_tokens", &reg),
+        ));
+        for n in ["weight", "bias"] {
+            let k = format!("decoder.norm_out.{n}");
+            t.push(f32t(k.clone(), vec![dd], &get(&k, &[dd])));
+        }
+        t.push(f32t(
+            "decoder.proj_out.weight".into(),
+            vec![out_dim, dd],
+            &get("decoder.proj_out.weight", &[out_dim, dd]),
+        ));
+        t.push(f32t(
+            "decoder.proj_out.bias".into(),
+            vec![out_dim],
+            &get("decoder.proj_out.bias", &[out_dim]),
+        ));
+        let mut meta = std::collections::HashMap::new();
+        if !int8 {
+            for n in ["weight", "bias"] {
+                let shape: Vec<usize> = if n == "weight" {
+                    vec![lz, lz, 1, 1, 1]
+                } else {
+                    vec![lz]
+                };
+                let k = format!("post_quant_conv.{n}");
+                t.push(f32t(k.clone(), shape.clone(), &get(&k, &shape)));
+            }
+            meta.insert(
+                "format".into(),
+                "fastvideo_h3_decoder_nvfp4_packed_v1".into(),
+            );
+            meta.insert(
+                "nvfp4_metadata".into(),
+                format!(
+                    r#"{{"block_size": 16, "act_scale": "unit", "rotation_group": null, "skip_blocks": [], "student_layers": {}}}"#,
+                    cfg.decoder_layers
+                ),
+            );
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "h3-reldec-{}-{int8}-{scramble}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(if int8 {
+            "int8.safetensors"
+        } else {
+            "decoder-nvfp4.safetensors"
+        });
+        write(&path, &t, meta).unwrap();
+        path
+    }
+
+    /// Decodes of a fixed latent (before the [0, 1] clamp would hide
+    /// differences, the tiny model's pixels are compared as they come out).
+    fn decode_with(file: Option<&std::path::Path>) -> (Vec<f32>, &'static str) {
+        let be = Cpu;
+        let src = Synthetic { seed: 11 };
+        let mut vae =
+            VideoVae::load(&be, VideoVaeConfig::tiny(), &src, false, file.is_none()).unwrap();
+        if let Some(f) = file {
+            vae.load_release_decoder(&be, &SafetensorsDir::open(f).unwrap(), &src)
+                .unwrap();
+        }
+        let mut r = h3_core::rng::Rng::new(9);
+        let z = Volume::from_data(4, 2, 2, 3, r.normal(4 * 2 * 2 * 3));
+        let mut frames = Vec::new();
+        vae.decode(&be, &z, None, &mut |v| frames.push(v.clone()))
+            .unwrap();
+        (
+            Volume::cat_t(&frames).data,
+            vae.decoder.as_ref().unwrap().kind,
+        )
+    }
+
+    fn rel_err(a: &[f32], b: &[f32]) -> f64 {
+        let (mut num, mut den) = (0f64, 0f64);
+        for (x, y) in a.iter().zip(b) {
+            num += ((x - y) as f64).powi(2);
+            den += (*y as f64).powi(2);
+        }
+        (num / den.max(1e-30)).sqrt()
+    }
+
+    #[test]
+    fn released_int8_convrot_and_nvfp4_decoders_load_as_the_dense_one() {
+        let (dense, kind) = decode_with(None);
+        assert_eq!(kind, "released");
+        let mid = dense.iter().filter(|v| **v > 0.02 && **v < 0.98).count();
+        assert!(
+            mid * 4 > dense.len(),
+            "the tiny decode is mostly clamped ({mid} of {})",
+            dense.len()
+        );
+        let f = release_file(true, false);
+        assert_eq!(
+            DecoderFile::detect(&SafetensorsDir::open(&f).unwrap()).unwrap(),
+            Some(DecoderFile::Int8 { rotation: Some(16) })
+        );
+        let (i8, kind) = decode_with(Some(&f));
+        assert_eq!(kind, "int8-convrot");
+        let e_i8 = rel_err(&i8, &dense);
+        let (bad, _) = decode_with(Some(&release_file(true, true)));
+        let e_bad = rel_err(&bad, &dense);
+        let (nv, kind) = decode_with(Some(&release_file(false, false)));
+        assert_eq!(kind, "nvfp4");
+        let e_nv = rel_err(&nv, &dense);
+        eprintln!("int8 {e_i8:.2e}, int8 without the layout changes {e_bad:.2e}, nvfp4 {e_nv:.2e}");
+        assert!(e_i8 < 5e-3, "int8 {e_i8}");
+        assert!(
+            e_bad > 20.0 * e_i8,
+            "a wrong layout must show: {e_bad} vs {e_i8}"
+        );
+        assert!(e_nv < 0.1, "nvfp4 {e_nv}");
     }
 }

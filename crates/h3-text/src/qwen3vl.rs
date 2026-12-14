@@ -19,7 +19,7 @@ use h3_core::{
     Error, Result,
     backend::{Act, Backend, Gate, HeadNorm, Modulation, Rope},
     config::Qwen3VlConfig,
-    quant::{Nvfp4, Q8, e4m3_to_f32},
+    quant::{Nvfp4, Q8},
     rope::{qwen3_mrope, qwen3_vision_rope},
     weights::{SafetensorsDir, WeightSource, bytes_to_f32},
 };
@@ -45,15 +45,61 @@ pub enum EncoderWeights {
     Bf16,
     /// Int8 weight-only (`Q8`): about half of bf16.
     Int8,
+    /// An NVFP4 tree's linears as stored (FastVideo's serialized NVFP4
+    /// Qwen3-VL, the FastH3 quantized releases' `text_encoder/`): ~0.28 of
+    /// bf16, W4A4 (`H3_NVFP4_A4=0`: W4A16).
+    Nvfp4,
 }
 
 const LM: &str = "model.language_model";
 const VIS: &str = "model.visual";
 
-/// An NVFP4 linear as compressed-tensors stores it (`weight_packed`,
-/// row-major E4M3 `weight_scale`, `weight_global_scale`): `w = fp4 ·
-/// e4m3(scale) / global_scale`.
+/// How a text encoder tree's NVFP4 linears are laid out, from its
+/// `config.json` `quantization_config`: FastVideo's serialized NVFP4 Qwen3-VL
+/// (`convert_minimax_h3_text_encoder_nvfp4.py`, the FastH3 quantized
+/// releases' `text_encoder/`: `quant_method: nvfp4`, `scale_layout: 128x4`,
+/// `activation_scheme: dynamic`) stores FlashInfer-swizzled scales and runs
+/// W4A4 with a unit activation tensor scale; anything else is read as
+/// compressed-tensors' row-major scales, W4A16.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+struct Nvfp4Layout {
+    swizzled: bool,
+    unit_act: bool,
+}
+
+fn nvfp4_layout(src: &SafetensorsDir) -> Nvfp4Layout {
+    let Some(dir) = src.files().first().and_then(|f| f.parent()) else {
+        return Nvfp4Layout::default();
+    };
+    let Ok(b) = std::fs::read(dir.join("config.json")) else {
+        return Nvfp4Layout::default();
+    };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&b) else {
+        return Nvfp4Layout::default();
+    };
+    let q = &v["quantization_config"];
+    let fastvideo = q["quant_method"].as_str() == Some("nvfp4")
+        && q["scale_layout"].as_str() == Some("128x4")
+        && q["group_size"].as_u64() == Some(16);
+    Nvfp4Layout {
+        swizzled: fastvideo,
+        unit_act: fastvideo && q["activation_scheme"].as_str() == Some("dynamic"),
+    }
+}
+
+/// Whether a text encoder tree stores its language linears as NVFP4.
+pub fn is_nvfp4_tree(src: &SafetensorsDir) -> bool {
+    src.contains_raw(&format!("{LM}.layers.0.self_attn.q_proj.weight_packed"))
+}
+
+/// An NVFP4 linear (`weight_packed` U8 `[rows, cols/2]`, first code in the
+/// low nibble; `weight_scale` E4M3 `[rows, cols/16]`, FlashInfer's 128×4
+/// swizzle or row-major per [`nvfp4_layout`]; `weight_global_scale` F32):
+/// `w = fp4 · e4m3(scale) / global_scale`. FastVideo's trees run W4A4 by
+/// default ([`h3_model::linear::nvfp4_act4`]: activations per 16 values
+/// under a unit tensor scale, as FlashInfer's `mm_fp4` there).
 fn nvfp4_of(src: &SafetensorsDir, key: &str, rows: usize, cols: usize) -> Result<Nvfp4> {
+    let layout = nvfp4_layout(src);
     let packed_name = format!("{key}.weight_packed");
     let (_, pshape, packed) = src.raw(&packed_name)?;
     if pshape != [rows, cols / 2] {
@@ -63,24 +109,29 @@ fn nvfp4_of(src: &SafetensorsDir, key: &str, rows: usize, cols: usize) -> Result
         )));
     }
     let (_, sshape, scales) = src.raw(&format!("{key}.weight_scale"))?;
-    if sshape != [rows, cols / 16] {
+    let (srows, sgroups) = if layout.swizzled {
+        (rows.div_ceil(128) * 128, (cols / 16).div_ceil(4) * 4)
+    } else {
+        (rows, cols / 16)
+    };
+    if sshape != [srows, sgroups] {
         return Err(Error::Weights(format!(
-            "`{key}.weight_scale` is {sshape:?}, expected [{rows}, {}]",
-            cols / 16
+            "`{key}.weight_scale` is {sshape:?}, expected [{srows}, {sgroups}]"
         )));
     }
     let global = src.scalar(&format!("{key}.weight_global_scale"))?;
-    // compressed-tensors packs the first code of each pair in the low nibble.
+    let q = if layout.swizzled {
+        Nvfp4::from_stored(packed, scales, 1.0 / global, rows, cols, false)
+    } else {
+        Nvfp4::from_unswizzled(packed, scales, 1.0 / global, rows, cols, false)
+    };
+    let q = Nvfp4 {
+        act_scale: layout.unit_act.then_some(1.0),
+        ..q
+    };
     Ok(Nvfp4 {
-        packed: packed.to_vec(),
-        scales: scales.to_vec(),
-        alpha: 1.0 / global,
-        rows,
-        cols,
-        first_high: false,
-        act4: false,
-        row_alpha: Vec::new(),
-        act_scale: None,
+        act4: h3_model::linear::nvfp4_act4(&q),
+        ..q
     })
 }
 
@@ -113,7 +164,6 @@ fn linear<B: Backend>(
     }
     if src.contains_raw(&format!("{key}.weight_packed")) {
         let q = nvfp4_of(src, key, rows, cols)?;
-        let _ = e4m3_to_f32;
         return Ok(Linear {
             w: be.weight_nvfp4(&q),
             b,
@@ -199,7 +249,8 @@ fn raw_weight(src: &SafetensorsDir, key: &str, rows: usize, cols: usize) -> Resu
 fn finish(raw: Raw, rows: usize, cols: usize, w: EncoderWeights) -> HostWeight {
     match (raw, w) {
         (Raw::Bf16(v), EncoderWeights::Bf16) => HostWeight::Bf16(v),
-        (Raw::F32(v), EncoderWeights::Bf16) => HostWeight::F32(v),
+        (Raw::F32(v), EncoderWeights::Bf16 | EncoderWeights::Nvfp4) => HostWeight::F32(v),
+        (Raw::Bf16(v), EncoderWeights::Nvfp4) => HostWeight::Bf16(v),
         (r, EncoderWeights::Int8) => HostWeight::Q8(Q8::quantize(&r.into_f32(), rows, cols)),
     }
 }
@@ -270,6 +321,25 @@ fn host_fused(
     {
         return Ok(HostLinear {
             w: HostWeight::Q8(q),
+            b: None,
+            rows,
+            cols,
+            lora: None,
+        });
+    }
+    // An NVFP4 tree's parts stay NVFP4, one tensor scale each.
+    let nvfp4 = keys.iter().all(|(k, _)| {
+        !src.contains_raw(&format!("{k}.weight")) && src.contains_raw(&format!("{k}.weight_packed"))
+    });
+    if nvfp4 && w != EncoderWeights::Int8 {
+        let parts = keys
+            .iter()
+            .map(|(k, r)| nvfp4_of(src, k, *r, cols))
+            .collect::<Result<Vec<_>>>()?;
+        let q = Nvfp4::concat(parts)
+            .ok_or_else(|| Error::Weights(format!("`{fused}`: NVFP4 parts do not stack")))?;
+        return Ok(HostLinear {
+            w: HostWeight::Nvfp4(q),
             b: None,
             rows,
             cols,
@@ -573,6 +643,11 @@ impl<B: Backend> Qwen3Vl<B> {
         let tree = int8_tree
             .as_ref()
             .filter(|_| weights == EncoderWeights::Int8);
+        if weights == EncoderWeights::Nvfp4 && !is_nvfp4_tree(&src) {
+            return Err(Error::Weights(
+                "--encoder-weights nvfp4: this text encoder stores no NVFP4 linears (give the FastH3 release's text_encoder/)".into(),
+            ));
+        }
         let mut layers = Vec::with_capacity(cfg.output_layer);
         for l in 0..cfg.output_layer {
             layers.push(match placement {
@@ -1358,5 +1433,167 @@ mod tests {
         let rel = (num / den).sqrt();
         assert!(rel > 0.0 && rel < 2e-2, "int8 relative error {rel}");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The tiny checkpoint with its language linears in FastVideo's NVFP4
+    /// layout (`weight_packed` low nibble first, FlashInfer-swizzled
+    /// `weight_scale`, `weight_global_scale` = 2688 / amax, the
+    /// `quantization_config` of the releases' `text_encoder/config.json`).
+    fn tiny_checkpoint_nvfp4(dir: &std::path::Path) -> SafetensorsDir {
+        use h3_core::quant::nvfp4_block;
+        std::fs::create_dir_all(dir).unwrap();
+        let cfg = Qwen3VlConfig::tiny();
+        let syn = Synthetic { seed: 3 };
+        let mut t: Vec<Tensor> = Vec::new();
+        for (n, s) in qwen3vl_manifest(&cfg) {
+            let v = syn.get(&n, &s).unwrap();
+            let lin = n.starts_with(&format!("{LM}.layers."))
+                && s.len() == 2
+                && (n.contains("_proj.weight"));
+            if !lin {
+                let dt = if s.len() == 2 {
+                    safetensors::Dtype::BF16
+                } else {
+                    safetensors::Dtype::F32
+                };
+                let b = if s.len() == 2 {
+                    bf16_bytes(&v)
+                } else {
+                    f32_bytes(&v)
+                };
+                t.push((n, dt, s, b));
+                continue;
+            }
+            let key = n.strip_suffix(".weight").unwrap();
+            let (rows, cols) = (s[0], s[1]);
+            let gsf = 2688.0 / v.iter().fold(0f32, |m, x| m.max(x.abs()));
+            let groups = cols / 16;
+            let (rp, gp) = (rows.div_ceil(128) * 128, groups.div_ceil(4) * 4);
+            let mut sw = vec![0u8; rp * gp];
+            let mut packed = vec![0u8; rows * cols / 2];
+            for r in 0..rows {
+                for g in 0..groups {
+                    let (sc, codes) = nvfp4_block(&v[r * cols + g * 16..][..16], gsf);
+                    sw[Nvfp4::swizzled_index(
+                        r / 128,
+                        g / 4,
+                        r % 32,
+                        (r % 128) / 32,
+                        g % 4,
+                        gp / 4,
+                    )] = sc;
+                    for (j, c) in codes.iter().enumerate() {
+                        let col = g * 16 + j;
+                        packed[(r * cols + col) / 2] |= c << (4 * (col % 2));
+                    }
+                }
+            }
+            let u8t = safetensors::Dtype::U8;
+            t.push((
+                format!("{key}.weight_packed"),
+                u8t,
+                vec![rows, cols / 2],
+                packed,
+            ));
+            t.push((format!("{key}.weight_scale"), u8t, vec![rp, gp], sw));
+            t.push((
+                format!("{key}.weight_global_scale"),
+                safetensors::Dtype::F32,
+                vec![1],
+                f32_bytes(&[gsf]),
+            ));
+        }
+        write(&dir.join("model.safetensors"), &t, Default::default()).unwrap();
+        std::fs::write(
+            dir.join("config.json"),
+            r#"{"quantization_config": {"quant_method": "nvfp4", "activation_scheme": "dynamic", "scale_layout": "128x4", "group_size": 16}}"#,
+        )
+        .unwrap();
+        SafetensorsDir::open(dir).unwrap()
+    }
+
+    #[test]
+    fn nvfp4_tree_runs_w4a4_close_to_bf16() {
+        let cfg = Qwen3VlConfig::tiny();
+        let base = std::env::temp_dir().join(format!("h3-qwen-nv-{}", std::process::id()));
+        let be = Cpu;
+        let tok = test_tokenizer();
+        let mut p = present_fl2va(&tok, "a red fox trots through fresh snow", &[]).unwrap();
+        for id in &mut p.ids {
+            *id %= cfg.vocab as u32;
+        }
+        let run = |src: SafetensorsDir, pl: Placement, w: EncoderWeights| {
+            Qwen3Vl::open(&be, cfg.clone(), src, pl, w, None, false)
+                .and_then(|m| m.encode(&be, &p, &[]))
+                .map(|e| e.embeds)
+        };
+        let bf = run(
+            tiny_checkpoint_bf16(&base.join("bf16")),
+            Placement::Stream,
+            EncoderWeights::Bf16,
+        )
+        .unwrap();
+        let tree = || tiny_checkpoint_nvfp4(&base.join("nvfp4"));
+        assert!(is_nvfp4_tree(&tree()));
+        assert_eq!(
+            nvfp4_layout(&tree()),
+            Nvfp4Layout {
+                swizzled: true,
+                unit_act: true
+            }
+        );
+        // Every linear reads back as its weight within FP4's rounding.
+        let src = tree();
+        let syn = Synthetic { seed: 3 };
+        for (n, sh) in qwen3vl_manifest(&cfg) {
+            let Some(key) = n.strip_suffix(".weight") else {
+                continue;
+            };
+            if !src.contains_raw(&format!("{key}.weight_packed")) {
+                continue;
+            }
+            let w = syn.get(&n, &sh).unwrap();
+            let d = nvfp4_of(&src, key, sh[0], sh[1]).unwrap().dequantize();
+            for (b, (wb, db)) in w.chunks(16).zip(d.chunks(16)).enumerate() {
+                let amax = wb.iter().fold(0f32, |m, x| m.max(x.abs()));
+                for (x, y) in wb.iter().zip(db) {
+                    // Half an E2M1 step at the top (1 of 6) plus the E4M3
+                    // scale's own rounding (1/16).
+                    assert!(
+                        (x - y).abs() <= amax * (1.0 / 6.0 + 1.0 / 16.0) + 1e-6,
+                        "{key} block {b}: {x} vs {y}"
+                    );
+                }
+            }
+        }
+        let nv = run(tree(), Placement::Stream, EncoderWeights::Nvfp4).unwrap();
+        assert_eq!(
+            nv,
+            run(tree(), Placement::Resident, EncoderWeights::Nvfp4).unwrap()
+        );
+        assert_eq!(
+            nv,
+            run(tree(), Placement::Host, EncoderWeights::Nvfp4).unwrap()
+        );
+        let num: f64 = nv
+            .iter()
+            .zip(&bf)
+            .map(|(a, b)| ((a - b) as f64).powi(2))
+            .sum();
+        let den: f64 = bf.iter().map(|a| (*a as f64).powi(2)).sum();
+        let rel = (num / den).sqrt();
+        eprintln!("nvfp4 tree vs bf16: {rel:.3e}");
+        // 4-bit weights and activations on random tiny weights (int8: 2e-2).
+        assert!(rel > 0.0 && rel < 0.6, "nvfp4 relative error {rel}");
+        // A bf16 tree is not an NVFP4 one.
+        assert!(
+            run(
+                tiny_checkpoint_bf16(&base.join("bf16")),
+                Placement::Stream,
+                EncoderWeights::Nvfp4
+            )
+            .is_err()
+        );
+        std::fs::remove_dir_all(&base).ok();
     }
 }

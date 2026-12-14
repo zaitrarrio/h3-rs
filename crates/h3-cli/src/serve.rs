@@ -618,15 +618,18 @@ pub fn engine<B: Backend>(
         )?;
         stage("loading the decoders");
         let vae_dir = model_dir.join("vae");
+        let vae_src = SafetensorsDir::open(&vae_dir)?;
         let mut vae = VideoVae::load_with(
             &be,
             VideoVaeConfig::h3(),
-            &SafetensorsDir::open(&vae_dir)?,
+            &vae_src,
             visual_inputs,
-            !s.preview && s.attn.fast_vae.is_none(),
+            s.attn.own_decoder(s.preview),
             s.attn.decoder_weights,
         )?;
         s.attn.attach_fast_vae(&be, &mut vae, s.preview)?;
+        s.attn
+            .attach_release_decoder(&be, &mut vae, &vae_src, s.preview)?;
         let audio_vae = AudioVae::load(
             &be,
             AudioVaeConfig::h3(),
@@ -659,8 +662,13 @@ pub fn engine<B: Backend>(
         let (encoder, placement) = if mode == crate::encoder::EncoderMode::None {
             (None, None)
         } else {
-            let placement =
-                crate::encoder::choose(&be, model_dir, mode, enc.encoder_weights, true)?;
+            let placement = crate::encoder::choose(
+                &be,
+                &enc.text_dir(model_dir),
+                mode,
+                enc.encoder_weights,
+                true,
+            )?;
             stage(&format!(
                 "opening the text encoder ({placement:?}, {:?})",
                 enc.encoder_weights
@@ -672,7 +680,7 @@ pub fn engine<B: Backend>(
             Some(crate::encoder::PromptCache::new(
                 enc.prompt_cache.clone(),
                 crate::encoder::identity(
-                    model_dir,
+                    &enc.text_dir(model_dir),
                     &crate::tokenizer_path(model_dir)?,
                     enc.encoder_weights,
                 )?,
@@ -1901,6 +1909,7 @@ mod tests {
                 encoder_weights: Default::default(),
                 prompt_cache: None,
                 encoder_int8: None,
+                encoder_nvfp4: None,
             },
             tables_cache: None,
             tables_cached: false,
