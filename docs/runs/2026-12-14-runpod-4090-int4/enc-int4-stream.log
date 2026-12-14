@@ -1,0 +1,30 @@
+text encoder: Stream, Int4 from /w/h3-base/text_encoder_int4, opened in 0.3s
+qwen3-vl opened in 0.3s on cuda NVIDIA GeForce RTX 4090 (sm_89)
+01-a-red-fox-trots-through-fresh-snow-at.safetensors (33 tokens, 86.1s): A red fox trots through fresh snow at dawn in a quiet pine forest; snow crunches softly under its paws and a light wind moves through the branches.
+02-a-rainy-neon-lit-street-in-tokyo-at-night.safetensors (31 tokens, 78.1s): A rainy neon-lit street in Tokyo at night, a woman in a yellow raincoat crosses under glowing signs while taxis hiss past on wet asphalt.
+03-close-up-of-an-old-fisherman-mending-a.safetensors (31 tokens, 77.8s): Close-up of an old fisherman mending a net on a wooden dock at sunset, gulls crying overhead and waves lapping against the pilings.
+04-a-chef-in-a-busy-restaurant-kitchen-flips.safetensors (29 tokens, 78.0s): A chef in a busy restaurant kitchen flips vegetables in a flaming wok, steam and sizzling sounds filling the air as orders are called out.
+gallery: /root/e/int4-stream/gallery.json
+	Command being timed: "/w/h3-bin encode --backend cuda --model-dir /w/h3-base --prompt-file /root/prompts.txt --out-dir /root/e/int4-stream --encoder stream --encoder-weights int4"
+	User time (seconds): 214.61
+	System time (seconds): 129.27
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 5:44.84
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 16420140
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 400
+	Minor (reclaiming a frame) page faults: 46932072
+	Voluntary context switches: 8474
+	Involuntary context switches: 4530
+	Swaps: 0
+	File system inputs: 29760400
+	File system outputs: 2568
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

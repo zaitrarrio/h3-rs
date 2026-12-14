@@ -1,0 +1,3 @@
+66724838690	/w/h3-base/text_encoder
+25141303920	/w/h3-base/text_encoder_int8
+15237202640	/w/h3-base/text_encoder_int4

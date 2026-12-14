@@ -1,0 +1,11 @@
+/root/cmd.sh: line 2: /root/common.sh: No such file or directory
+name, driver_version, power.limit [W], power.max_limit [W], clocks.max.sm [MHz], memory.total [MiB], pcie.link.gen.max, pcie.link.width.max
+NVIDIA GeForce RTX 4090, 595.112.07, 450.00 W, 500.00 W, 3105 MHz, 24564 MiB, 4, 16
+               total        used        free      shared  buff/cache   available
+Mem:             503          45         148           0         313         458
+64
+overlay         260G  138G  123G  53% /
+model name	: AMD EPYC 7542 32-Core Processor
+/root/cmd.sh: line 5: M: unbound variable
+exit 1
+

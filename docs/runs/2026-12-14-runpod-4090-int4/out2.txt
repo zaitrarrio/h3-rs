@@ -1,0 +1,20 @@
+name, driver_version, power.limit [W], power.max_limit [W], clocks.max.sm [MHz], memory.total [MiB], pcie.link.gen.max, pcie.link.width.max
+NVIDIA GeForce RTX 4090, 595.112.07, 450.00 W, 500.00 W, 3105 MHz, 24564 MiB, 4, 16
+               total        used        free      shared  buff/cache   available
+Mem:             503          42         150           0         313         460
+64
+overlay         260G  138G  123G  53% /
+model name	: AMD EPYC 7542 32-Core Processor
+578M	/w/h3-base/audio_vae
+4.0K	/w/h3-base/model_index.json
+63G	/w/h3-base/text_encoder
+11M	/w/h3-base/tokenizer
+62G	/w/h3-base/transformer
+9.8G	/w/h3-base/vae
+2.6G	/w/h3-rs/plug4
+time numpy ok
+check exit 0 27 s
+all 211 checks pass (tolerance 3e-2)
+packed 2721 bytes
+exit 0
+

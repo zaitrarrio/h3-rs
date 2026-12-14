@@ -873,8 +873,11 @@ State and invariants only; the reasoning is in `docs/design.md`.
   volume reads (load ~5 min, prompt ~5 min on serverless).
 - Text encoder (`h3_text::Placement`, `crates/h3-cli/src/encoder.rs`):
   `--encoder auto | stream | host | resident | none` × `--encoder-weights
-  bf16 | int8` (Q8 weight-only on the 50 language layers, 45.4 → 23.4 GB;
-  `h3 quantize-encoder` writes `text_encoder_int8/`, picked up by default).
+  bf16 | int8 | int4` (Q8 weight-only on the 50 language layers, 45.4 → 23.4
+  GB; int4 = the DiT's HQQ g32 `Q4`, kept `Q4Packed`, 17.0 GB; `h3
+  quantize-encoder [--encoder-weights int4]` writes `text_encoder_int8/` /
+  `_int4/` (25.1 / 15.2 GB on disk), picked up by default; the int4 tree is
+  read straight into `Q4Packed`, unpacking and repacking it cost ~80 s).
   Non-resident layers are read on a thread one layer ahead and uploaded on the
   side queue (`prefetch_*`). Reads go through `SafetensorsDir::read_into`
   (parallel `pread` into the final buffer), never the mmap: page faults made
@@ -888,7 +891,23 @@ State and invariants only; the reasoning is in `docs/design.md`.
   `serve`: gallery, then cache, then encoder (`prompt_source` per job); a
   gallery without an encoder is gallery-only. Server Edition: bf16 resident
   opens in 35 s, ~0.1 s per prompt; int8 tree resident 7 s / 0.1–0.2 s
-  (`docs/runs/2026-11-18-runpod-text-encoder`).
+  (`docs/runs/2026-11-18-runpod-text-encoder`). RTX 4090 (24 GB, 450 W,
+  595.112.07, PCIe 4 ×16; `docs/runs/2026-12-14-runpod-4090-int4`): int8
+  resident OOMs, **int4 resident fits (18.5 GB peak, opens in 17 s, 0.2 s
+  per prompt)**, int4 host 0.8 s / 21 GB RAM, int8 host 1.0 s / 25 GB, bf16
+  host 1.9 s / 46 GB, streamed bf16 / int8 / int4 17 / 9.5 / 16 s per
+  prompt; embeddings 3.1e-2 relative from bf16 for int4 (int8 3.5e-3), and
+  an h3-plug4 clip from int4 embeddings is the same scene, clean, 15.3 dB Y
+  from the bf16-embedding clip (int8 16.0 dB). HQQ at load (no tree) 289 s.
+- int4 recommendation (measured on that RTX 4090 only, h3-plug4 480p and the
+  encoder; 768p not measured): use the **int4 text encoder** on cards of
+  ≤ 24 GB that must keep it resident (int8 does not fit; host RAM ≥ 25 GB
+  makes int8 host the closer choice at 1.0 s per prompt). For the DiT,
+  streamed blocks cost nothing at 480p on a 4090 (bf16 / int8 / int4 all
+  6.3–6.5 s per step at 10.1–10.7 GB), so keep **bf16 streamed** where the
+  host holds ~88 GB; int4 moves the sample furthest (9.4 dB Y from bf16,
+  int8 15.6 dB, all clean) and pays only for a resident DiT (23.2 GB, same
+  speed, byte-identical to streamed) or a host without that RAM.
 - `h3 worker` (`worker.rs`) speaks RunPod's serverless protocol itself
   (runpod-python's `rp_job` / `rp_http` / `rp_ping`: job-take with
   `job_in_progress`, job-done with `isStream=false`, pings with `job_id`,

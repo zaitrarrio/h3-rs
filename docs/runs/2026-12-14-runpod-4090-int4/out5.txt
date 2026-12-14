@@ -1,0 +1,53 @@
+binary 2 ok
+=== enc-int4b-stream
+enc-int4b-stream exit 0 wall 91452 ms peak GPU 1664 MiB host RSS 4.1 GB
+text encoder: Stream, Int4 from /w/h3-base/text_encoder_int4, opened in 0.3s
+qwen3-vl opened in 0.3s on cuda NVIDIA GeForce RTX 4090 (sm_89)
+01-a-red-fox-trots-through-fresh-snow-at.safetensors (33 tokens, 19.0s): A red fox trots through fresh snow at dawn in a quiet pine forest; snow crunches softly under its paws and a light wind moves through the branches.
+02-a-rainy-neon-lit-street-in-tokyo-at-night.safetensors (31 tokens, 15.8s): A rainy neon-lit street in Tokyo at night, a woman in a yellow raincoat crosses under glowing signs while taxis hiss past on wet asphalt.
+03-close-up-of-an-old-fisherman-mending-a.safetensors (31 tokens, 16.6s): Close-up of an old fisherman mending a net on a wooden dock at sunset, gulls crying overhead and waves lapping against the pilings.
+04-a-chef-in-a-busy-restaurant-kitchen-flips.safetensors (29 tokens, 15.9s): A chef in a busy restaurant kitchen flips vegetables in a flaming wok, steam and sizzling sounds filling the air as orders are called out.
+	Command being timed: "/w/h3-bin2 encode --backend cuda --model-dir /w/h3-base --prompt-file /root/prompts.txt --out-dir /root/e/int4b-stream --encoder stream --encoder-weights int4"
+=== enc-int4b-host
+enc-int4b-host exit 0 wall 48040 ms peak GPU 1730 MiB host RSS 20.9 GB
+text encoder: Host, Int4 from /w/h3-base/text_encoder_int4, opened in 17.6s
+qwen3-vl opened in 17.6s on cuda NVIDIA GeForce RTX 4090 (sm_89)
+01-a-red-fox-trots-through-fresh-snow-at.safetensors (33 tokens, 1.1s): A red fox trots through fresh snow at dawn in a quiet pine forest; snow crunches softly under its paws and a light wind moves through the branches.
+02-a-rainy-neon-lit-street-in-tokyo-at-night.safetensors (31 tokens, 0.8s): A rainy neon-lit street in Tokyo at night, a woman in a yellow raincoat crosses under glowing signs while taxis hiss past on wet asphalt.
+03-close-up-of-an-old-fisherman-mending-a.safetensors (31 tokens, 0.8s): Close-up of an old fisherman mending a net on a wooden dock at sunset, gulls crying overhead and waves lapping against the pilings.
+04-a-chef-in-a-busy-restaurant-kitchen-flips.safetensors (29 tokens, 0.8s): A chef in a busy restaurant kitchen flips vegetables in a flaming wok, steam and sizzling sounds filling the air as orders are called out.
+	Command being timed: "/w/h3-bin2 encode --backend cuda --model-dir /w/h3-base --prompt-file /root/prompts.txt --out-dir /root/e/int4b-host --encoder host --encoder-weights int4"
+=== enc-int4b-resident
+enc-int4b-resident exit 0 wall 42557 ms peak GPU 18496 MiB host RSS 3.8 GB
+text encoder: Resident, Int4 from /w/h3-base/text_encoder_int4, opened in 17.4s
+qwen3-vl opened in 17.4s on cuda NVIDIA GeForce RTX 4090 (sm_89)
+01-a-red-fox-trots-through-fresh-snow-at.safetensors (33 tokens, 0.5s): A red fox trots through fresh snow at dawn in a quiet pine forest; snow crunches softly under its paws and a light wind moves through the branches.
+02-a-rainy-neon-lit-street-in-tokyo-at-night.safetensors (31 tokens, 0.2s): A rainy neon-lit street in Tokyo at night, a woman in a yellow raincoat crosses under glowing signs while taxis hiss past on wet asphalt.
+03-close-up-of-an-old-fisherman-mending-a.safetensors (31 tokens, 0.2s): Close-up of an old fisherman mending a net on a wooden dock at sunset, gulls crying overhead and waves lapping against the pilings.
+04-a-chef-in-a-busy-restaurant-kitchen-flips.safetensors (29 tokens, 0.2s): A chef in a busy restaurant kitchen flips vegetables in a flaming wok, steam and sizzling sounds filling the air as orders are called out.
+	Command being timed: "/w/h3-bin2 encode --backend cuda --model-dir /w/h3-base --prompt-file /root/prompts.txt --out-dir /root/e/int4b-resident --encoder resident --encoder-weights int4"
+int4b-stream 01-a-red-fox-trots-through-fresh-snow-at.safetensors DIFFERS
+int4b-stream 02-a-rainy-neon-lit-street-in-tokyo-at-night.safetensors DIFFERS
+int4b-stream 03-close-up-of-an-old-fisherman-mending-a.safetensors == int4-resident
+int4b-stream 04-a-chef-in-a-busy-restaurant-kitchen-flips.safetensors == int4-resident
+int4b-host 01-a-red-fox-trots-through-fresh-snow-at.safetensors DIFFERS
+int4b-host 02-a-rainy-neon-lit-street-in-tokyo-at-night.safetensors DIFFERS
+int4b-host 03-close-up-of-an-old-fisherman-mending-a.safetensors DIFFERS
+int4b-host 04-a-chef-in-a-busy-restaurant-kitchen-flips.safetensors DIFFERS
+int4b-resident 01-a-red-fox-trots-through-fresh-snow-at.safetensors DIFFERS
+int4b-resident 02-a-rainy-neon-lit-street-in-tokyo-at-night.safetensors DIFFERS
+int4b-resident 03-close-up-of-an-old-fisherman-mending-a.safetensors DIFFERS
+int4b-resident 04-a-chef-in-a-busy-restaurant-kitchen-flips.safetensors DIFFERS
+bf16-host        vs bf16-stream: rel L2 per prompt 0.000e+00 0.000e+00 0.000e+00 0.000e+00  mean 0.000e+00
+int4-host        vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int4-notree      vs bf16-stream: rel L2 per prompt 3.184e-02  mean 3.184e-02
+int4-resident    vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int4-stream      vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int4b-host       vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int4b-resident   vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int4b-stream     vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int8-host        vs bf16-stream: rel L2 per prompt 5.039e-03 2.780e-03 2.831e-03 3.214e-03  mean 3.466e-03
+int8-stream      vs bf16-stream: rel L2 per prompt 5.039e-03 2.780e-03 2.831e-03 3.214e-03  mean 3.466e-03
+packed 608584 bytes
+exit 0
+
