@@ -236,6 +236,18 @@ impl AdalnTables {
     /// bf16-sized in the checkpoint, so f16 storage keeps them exact enough
     /// (|x| < 65504 is checked; F32 otherwise).
     pub fn save(&self, path: &std::path::Path, variant: &str, transformer: &str) -> Result<()> {
+        self.save_keyed(path, variant, transformer, None)
+    }
+
+    /// `save` with the recipe the tables were computed under (`h3.recipe`): `h3 serve
+    /// --tables-cache` reads a file back only for the same recipe.
+    pub fn save_keyed(
+        &self,
+        path: &std::path::Path,
+        variant: &str,
+        transformer: &str,
+        recipe: Option<&str>,
+    ) -> Result<()> {
         use h3_core::export::{Tensor, f16_bytes, f32_bytes};
         use safetensors::Dtype;
         let u = self.timesteps.len();
@@ -256,7 +268,7 @@ impl AdalnTables {
             t.push(put(format!("block.{i}"), b, b.len() / u));
         }
         t.push(put("head".into(), &self.head, 2 * self.d));
-        let meta = std::collections::HashMap::from([
+        let mut meta = std::collections::HashMap::from([
             ("h3.format".to_string(), "adaln/1".to_string()),
             ("h3.variant".to_string(), variant.to_string()),
             // The DiT the modulation came from: `transformer` and
@@ -264,6 +276,9 @@ impl AdalnTables {
             ("h3.transformer".to_string(), transformer.to_string()),
             ("h3.hidden".to_string(), self.d.to_string()),
         ]);
+        if let Some(r) = recipe {
+            meta.insert("h3.recipe".to_string(), r.to_string());
+        }
         h3_core::export::write(path, &t, meta)
     }
 
@@ -276,6 +291,39 @@ impl AdalnTables {
     /// (`h3.transformer`; absent in files written before 2026-11-17).
     pub fn transformer_of(path: &std::path::Path) -> Result<Option<String>> {
         Ok(h3_core::weights::SafetensorsDir::open(path)?.metadata("h3.transformer"))
+    }
+
+    /// Why a cached file cannot stand in for tables computed now, or `Ok` when it can: it
+    /// must be for this variant, this transformer and this recipe, and hold a row for
+    /// every timestep of `needed`.
+    pub fn cache_fits(
+        path: &std::path::Path,
+        variant: &str,
+        transformer: &str,
+        recipe: &str,
+        needed: &[f32],
+    ) -> std::result::Result<(), String> {
+        let src = h3_core::weights::SafetensorsDir::open(path).map_err(|e| e.to_string())?;
+        for (key, want) in [
+            ("h3.format", "adaln/1"),
+            ("h3.variant", variant),
+            ("h3.transformer", transformer),
+            ("h3.recipe", recipe),
+        ] {
+            let got = src.metadata(key);
+            if got.as_deref() != Some(want) {
+                return Err(format!(
+                    "{key} is {}, not {want:?}",
+                    got.map_or("absent".into(), |g| format!("{g:?}"))
+                ));
+            }
+        }
+        let u = src.raw("timesteps").map_err(|e| e.to_string())?.1[0];
+        let have = src.get("timesteps", &[u]).map_err(|e| e.to_string())?;
+        match needed.iter().find(|t| !have.contains(t)) {
+            Some(t) => Err(format!("no row for timestep {t}")),
+            None => Ok(()),
+        }
     }
 
     pub fn load(path: &std::path::Path, cfg: &H3Config) -> Result<Self> {

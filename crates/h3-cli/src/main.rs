@@ -564,6 +564,13 @@ enum Cmd {
         /// loads a tiny random ×2 network).
         #[arg(long)]
         upscale: Option<PathBuf>,
+        /// Keep the AdaLN tables the engine computes at start (no `--tables`) in this file
+        /// and read them back on a later start of the same recipe: the ~46 s of the tables,
+        /// and the 13 B modulation weights' load, are then paid once per file instead of
+        /// once per start. A file for another variant, transformer, adapter set, strength
+        /// or step count is recomputed and replaced.
+        #[arg(long)]
+        tables_cache: Option<PathBuf>,
     },
 }
 
@@ -1327,12 +1334,44 @@ fn main() -> Result<()> {
             preview,
             enc,
             upscale,
+            tables_cache,
         } => {
-            let resolved = if synthetic {
+            let mut resolved = if synthetic {
                 None
             } else {
                 Some(model.resolve()?)
             };
+            // What the cached tables depend on beyond the variant and its transformer.
+            let recipe = format!(
+                "task={:?} variant_dir={:?} adapters={:?} strength={:?} steps={:?}",
+                model.task, model.variant_dir, model.adapters, model.adapter_strength, model.steps
+            );
+            // A cache that fits stands in for `--tables` from here on, so the modulation
+            // weights are not read at all; one that does not is rewritten after the
+            // engine has computed its own.
+            let mut tables_cached = false;
+            if let (Some(r), Some(c)) = (resolved.as_mut(), tables_cache.as_ref())
+                && r.tables.is_none()
+                && c.is_file()
+            {
+                let needed = h3_model::pipeline::plan_timesteps(&sampler_plan(&r.variant)?);
+                match AdalnTables::cache_fits(
+                    c,
+                    &r.variant.name,
+                    &transformer_name(&r.transformer),
+                    &recipe,
+                    &needed,
+                ) {
+                    Ok(()) => {
+                        r.tables = Some(c.clone());
+                        tables_cached = true;
+                    }
+                    Err(why) => eprintln!(
+                        "{}: not this recipe's AdaLN tables ({why}); recomputing",
+                        c.display()
+                    ),
+                }
+            }
             // The synthetic engine runs the named variant's sampler on the
             // tiny model (`--variant longlive-h3` for the chunked one).
             let synthetic_variant = Variant::by_name(&model.variant)?;
@@ -1350,6 +1389,9 @@ fn main() -> Result<()> {
                 preview,
                 upscale,
                 encoder: enc,
+                tables_cache,
+                tables_cached,
+                tables_recipe: recipe,
             };
             serve::serve(settings, move |s, shared, rx| {
                 with_backend!(backend, |be| serve::engine(be, s, shared, rx))
