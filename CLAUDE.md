@@ -453,8 +453,15 @@ State and invariants only; the reasoning is in `docs/design.md`.
     values on E2M1 ties); TPU unrun. Those
     cases draw from their own `Rng`: drawing from the shared one moved every
     later case's inputs, and eight f32-input VSA cases (tile128 d64, tile64
-    d128) then failed on CUDA at 0.2–0.8 (not fixed: give a new case its
-    own `Rng`).
+    d128) then failed on CUDA at 0.2–0.8. Not a kernel bug
+    (`docs/runs/2026-12-14-local-vsa-near-tie`): those draws hold a near-tie
+    at a region's top-k cutoff (tile scores 0.012530 / 0.012520), CUDA
+    selects from bf16 Q / K, which swaps the two tiles, and the CPU oracle
+    fed the same bf16 Q / K gives CUDA's numbers to the digit (lavapipe,
+    f32, passes them). `vsa_sweep` replays those draws and three more seeds
+    with Q / K rounded to bf16 (both sides select from the same values);
+    an f32-Q/K sparse VSA case can fail a bf16 device on a tie, so give a
+    new case its own `Rng` and bf16 Q / K. Not yet confirmed on a GPU.
   Left out: Trim's INT8 copy of the LynnReal VAE, the NVFP4 text encoder,
   the NVFP4 VAE decoders, the releases' `.pt` AdaLN tables (h3 computes
   its own). Published to R2 `fv-weights/weights/<tree>/<HF rev>/`
