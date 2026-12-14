@@ -141,6 +141,9 @@ pub struct MWeight {
     /// NVFP4 W4A4: stored dequantized like `mx`, and `linear` rounds its
     /// activations through NVFP4 first.
     a4: bool,
+    /// The W4A4 activations' fixed encode scale (`Nvfp4::act_scale`); 0: the
+    /// call's maximum.
+    a4_enc: f32,
 }
 
 /// VSA state for one layout.
@@ -759,13 +762,21 @@ impl Metal {
 
     /// `Nvfp4::round_rows` of `rows` rows of `x` from `x_row` with the call's
     /// maximum `amax` (from [`Self::nv_amax`]) into a fresh `[rows, k]` buffer.
-    fn nv_round(&self, x: &MBuf, x_row: usize, rows: usize, k: usize, amax: &MBuf) -> MBuf {
+    fn nv_round(
+        &self,
+        x: &MBuf,
+        x_row: usize,
+        rows: usize,
+        k: usize,
+        amax: &MBuf,
+        enc: f32,
+    ) -> MBuf {
         assert!(k.is_multiple_of(16), "NVFP4 needs k % 16 == 0");
         let out = self.alloc(rows * k);
         let blocks = rows * k / 16;
         let (xr, xo) = self.sub_range(x_row * k, rows * k);
         let pipe = self.pipeline("nv_act", "fw_nv_act", shaders::MX_NV.to_string());
-        let p = [blocks as u32, xo as u32, 0, 0];
+        let p = [blocks as u32, xo as u32, enc.to_bits(), 0];
         self.dispatch_ranges(
             &pipe,
             &p,
@@ -1491,6 +1502,7 @@ impl Backend for Metal {
                 quant: None,
                 mx: false,
                 a4: false,
+                a4_enc: 0.0,
             }
         } else {
             MWeight {
@@ -1501,6 +1513,7 @@ impl Backend for Metal {
                 quant: None,
                 mx: false,
                 a4: false,
+                a4_enc: 0.0,
             }
         }
     }
@@ -1508,6 +1521,7 @@ impl Backend for Metal {
     fn weight_nvfp4(&self, q: &Nvfp4) -> MWeight {
         MWeight {
             a4: q.act4,
+            a4_enc: q.act_scale.unwrap_or(0.0),
             ..self.weight(&q.dequantize(), q.rows, q.cols)
         }
     }
@@ -1516,6 +1530,7 @@ impl Backend for Metal {
         MWeight {
             mx: true,
             a4: false,
+            a4_enc: 0.0,
             ..self.weight(&q.dequantize(), q.rows, q.cols)
         }
     }
@@ -1537,6 +1552,7 @@ impl Backend for Metal {
             quant: Some((Quant::Q8, self.upload(&q.scales), q.group)),
             mx: false,
             a4: false,
+            a4_enc: 0.0,
         }
     }
 
@@ -1573,6 +1589,7 @@ impl Backend for Metal {
             quant: Some((Quant::Q4, self.upload(&q.sz), q.group)),
             mx: false,
             a4: false,
+            a4_enc: 0.0,
         }
     }
 
@@ -1610,13 +1627,18 @@ impl Backend for Metal {
         if w.a4 {
             // NVFP4 W4A4: the whole call's maximum first, then each row chunk
             // rounded with it (`Nvfp4::round_rows` is per call, not per chunk).
+            // A fixed activation scale (`Nvfp4::act_scale`) needs no maximum.
             let k = w.cols;
-            let amax = self.nv_amax(x, x_row * k, rows * k);
+            let amax = if w.a4_enc > 0.0 {
+                self.alloc(1)
+            } else {
+                self.nv_amax(x, x_row * k, rows * k)
+            };
             let chunk = self.row_chunk(&[w.cols, w.rows]);
             let mut r0 = 0;
             while r0 < rows {
                 let n = chunk.min(rows - r0);
-                let xq = self.nv_round(x, x_row + r0, n, k, &amax);
+                let xq = self.nv_round(x, x_row + r0, n, k, &amax, w.a4_enc);
                 self.linear_plain(&xq, 0, n, w, bias, act, y, y_row + r0);
                 r0 += n;
             }

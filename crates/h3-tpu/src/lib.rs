@@ -61,8 +61,9 @@ enum Round {
     None,
     /// MXFP8 W8A8 (`Mxfp8::round_rows`).
     Mx,
-    /// NVFP4 W4A4 (`Nvfp4::round_rows`).
-    A4,
+    /// NVFP4 W4A4 (`Nvfp4::round_rows_with`), the fixed activation scale's
+    /// bits if the weight carries one (`Nvfp4::act_scale`).
+    A4(Option<u32>),
 }
 
 pub struct TpuWeight {
@@ -1087,7 +1088,11 @@ impl Backend for Tpu {
         self.weight(&q.dequantize(), q.rows, q.cols)
     }
     fn weight_nvfp4(&self, q: &Nvfp4) -> TpuWeight {
-        let round = if q.act4 { Round::A4 } else { Round::None };
+        let round = if q.act4 {
+            Round::A4(q.act_scale.map(f32::to_bits))
+        } else {
+            Round::None
+        };
         self.weight_as(&q.dequantize(), q.rows, q.cols, round)
     }
     fn weight_mxfp8(&self, q: &Mxfp8) -> TpuWeight {
@@ -1147,8 +1152,8 @@ impl Backend for Tpu {
             let xs = self.download(x);
             let xs = &xs[x_row * k..(x_row + rows) * k];
             let r = match w.round {
-                Round::Mx => Mxfp8::round_rows(xs, k),
-                _ => Nvfp4::round_rows(xs, k),
+                Round::A4(s) => Nvfp4::round_rows_with(xs, k, s.map(f32::from_bits)),
+                _ => Mxfp8::round_rows(xs, k),
             };
             let tmp = self.upload(&r);
             let plain = TpuWeight {

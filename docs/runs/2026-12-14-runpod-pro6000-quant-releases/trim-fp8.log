@@ -1,0 +1,15 @@
+contract: /w/fasth3-trim-8step-fp8/fastvideo_inference.json
+cuda NVIDIA RTX PRO 6000 Blackwell Server Edition (sm_120)
+load 220.8s
+prompt: 33 rows in 0.0s
+step 1/8 5.29s
+step 2/8 5.32s
+step 3/8 5.34s
+step 4/8 5.36s
+step 5/8 5.38s
+step 6/8 5.39s
+step 7/8 5.41s
+step 8/8 5.42s
+run 0: total 50.74s  prepare 0.88s  adaln 0.38s  denoise 42.92s (["5.29", "5.32", "5.34", "5.36", "5.38", "5.39", "5.41", "5.42"])  decode 6.28s  audio 0.18s
+wrote /root/res/trim-fp8.y4m (124 frames 1344x768) and /root/res/trim-fp8.wav
+mux: ffmpeg -i /root/res/trim-fp8.y4m -i /root/res/trim-fp8.wav -c:v libx264 -pix_fmt yuv420p -c:a aac /root/res/trim-fp8.mp4

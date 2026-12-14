@@ -80,8 +80,9 @@ kernel void fw_nv_amax(
 // block maximum, its E4M3 scale `e4m3(amax_b / 6 * encode)` with
 // encode = 2688 / amax (the tensor maximum in amax[0], from fw_nv_amax),
 // each value's E2M1 code `e2m1(v * (encode / scale))`, and write the
-// decoded value `e2m1 * scale * decode`.
-// Params: blocks, x_off.
+// decoded value `e2m1 * scale * decode`; with p[2] set (the bits of a fixed
+// encode scale, Nvfp4::act_scale) encode = p[2] and decode = 1 / encode.
+// Params: blocks, x_off, fixed encode bits.
 kernel void fw_nv_act(
     constant uint *p [[buffer(0)]],
     device float *x [[buffer(1)]],
@@ -94,10 +95,16 @@ kernel void fw_nv_act(
     uint blk = (tg.y * grid.x + tg.x) * 256u + tid.x;
     if (blk >= p[0]) { return; }
     uint base = blk * 16u;
-    float t_max = amax[0];
     float enc = 0.0f;
     float dec = 0.0f;
-    if (t_max > 0.0f && t_max < 3.4e38f) { enc = div_rn(2688.0f, t_max); dec = div_rn(t_max, 2688.0f); }
+    if (p[2] != 0u) {
+        // A fixed encode scale (Nvfp4::act_scale, nvfp4_fixed): decode = 1 / encode.
+        enc = as_type<float>(p[2]);
+        dec = div_rn(1.0f, enc);
+    } else {
+        float t_max = amax[0];
+        if (t_max > 0.0f && t_max < 3.4e38f) { enc = div_rn(2688.0f, t_max); dec = div_rn(t_max, 2688.0f); }
+    }
     float bmax = 0.0f;
     for (uint j = 0u; j < 16u; j++) {
         float v = fabs(bf16_round(x[p[1] + base + j]));

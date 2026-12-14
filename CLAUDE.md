@@ -351,7 +351,9 @@ State and invariants only; the reasoning is in `docs/design.md`.
   cards and declined shapes round into bf16 and expand; WebGPU emulates
   (`nv_amax.wgsl`: a two-level max, no atomics; `nv_act.wgsl`). Server
   Edition, Trim 1344×768×124: denoise 43.3 → **24.7 s** (1.75×), 14.6 dB
-  from W4A16, clean (`docs/runs/2026-11-24-runpod-validate`). Opt-in.
+  from W4A16, clean (`docs/runs/2026-11-24-runpod-validate`). Opt-in for
+  ComfyUI / ModelOpt files; FastVideo's own NVFP4 exports (the QAD
+  releases, below) run W4A4 by default, `H3_NVFP4_A4=0` keeps W4A16.
 - Rentals: filter offers on `compute_cap ≥ 800` (a V100 was rented once by
   mistake) and arm the destroy timer on the box (`nohup setsid … sleep …
   DELETE /api/v0/instances/<id>/` with the instance key) plus a final
@@ -416,6 +418,59 @@ State and invariants only; the reasoning is in `docs/design.md`.
   and loaded garbage scales. FlashInfer / compressed-tensors put the first
   code in the low nibble (`Nvfp4.first_high`). A stored format decides what
   the device gets (`--weights` cannot re-quantize an NVFP4 file).
+- FastVideo's quantized FastH3 releases (presets in `h3_core::variant`,
+  2026-12-14): `fasth3-trim-bf16` (Trim-8-Step, `--weights mxfp8` too),
+  `fasth3-trim-fp8` (Trim-8-Step-FP8), `fasth3-qad-v2` (QAD-v2: 50 blocks,
+  NVFP4), `fasth3-omni-fp8` and `fasth3-omni-nvfp4` (Omni-FP8,
+  Omni-NVFP4-QAD; `transformer_ref`, Ref2VA). Trim, Trim-FP8 and QAD-v2
+  decode with their own `vae/` (LynnReal's lightweight 26-block VAE, bf16;
+  `Variant::variant_vae`, read from `--variant-dir/vae`); the Omni ones
+  with the base VAE. Formats:
+  - FP8 per channel (`Stored::Fp8Row`): `<m>.weight` F8_E4M3 `[out, in]` +
+    `<m>.weight_scale` F32 `[out, 1]`, dequantized at load (a W8A16 file;
+    then `--weights` applies as to bf16). The release's quantizer is f32
+    `scale = max(amax_row / 448, 1 / (448·512))`, `code =
+    e4m3_satfinite(w / scale)` (`Fp8Row::quantize`), byte for byte against
+    real Trim-FP8 rows (`h3-core/tests/fastvideo_fp8.rs`, fixtures cut from
+    0a358bc / Trim 9edcb65); FastVideo's online `convert_model_to_fp8`
+    (a bf16 division) is not it. The releases' FP8 per-token activations
+    are not run.
+  - FastVideo NVFP4 export (`::_nvfp4_weight` low nibble first,
+    `_weight_scale` 128×4 swizzled, `_nvfp4_alpha`, `_weight_global_sf`,
+    `_nvfp4_input_global_sf` on `ff.fc_in` / `fc_out`): no value / gate swap
+    (QAD rows against FastH3-8-Step-V2's: 0.996 correlation unswapped).
+    W4A4 with the release's fixed activation scales (`Nvfp4::act_scale`,
+    `quant::nvfp4_fixed`: encode 1 on the attention linears, the stored
+    `input_global_sf` on the FFN's; decode = 1 / encode), not the per-call
+    maximum. A fused QKV keeps one tensor scale per part
+    (`Nvfp4::row_alpha`, longlive-rs's rule): CUDA runs one cuBLASLt FP4 GEMM
+    per part (parts start on a 128-row tile, else the emulation), WGSL / MSL
+    / StableHLO pass the fixed scale through. `check` holds parts and fixed
+    scales (W4A16, W4A4 at encode 1 and 3.7): run on the CPU, lavapipe and
+    CUDA; on Metal (CI's macOS runner) the encode-1 W4A4 cases failed at
+    3.5e-2 until `e4m3_decode` built its power of two by bitcast instead of
+    `exp2` (fast math is not exact there, and a unit encode scale puts many
+    values on E2M1 ties); TPU unrun. Those
+    cases draw from their own `Rng`: drawing from the shared one moved every
+    later case's inputs, and eight f32-input VSA cases (tile128 d64, tile64
+    d128) then failed on CUDA at 0.2–0.8 (not fixed: give a new case its
+    own `Rng`).
+  Left out: Trim's INT8 copy of the LynnReal VAE, the NVFP4 text encoder,
+  the NVFP4 VAE decoders, the releases' `.pt` AdaLN tables (h3 computes
+  its own). Published to R2 `fv-weights/weights/<tree>/<HF rev>/`
+  (`fasth3-trim-8step-fp8`, `fasth3-qad-v2`, `fasth3-omni-fp8`,
+  `fasth3-omni-nvfp4-qad`; `transformer[_ref]/`, `fastvideo_inference.json`,
+  `sha256.txt`, and for Trim-FP8 / QAD-v2 the LynnReal `vae/` (bf16 only);
+  Trim bf16 was already `fasth3-trim-8step/`). RTX PRO 6000 Server Edition, 600 W, 595.112.07,
+  1344×768×124, seed 7 (`docs/runs/2026-12-14-runpod-pro6000-quant-releases`):
+  Trim bf16 denoise 42.9 s (8 × 5.3–5.4 s), decode 7.7 s, peak 48.4 GB;
+  `--weights mxfp8` 33.8 s, 35.6 GB; Trim-FP8 42.9 s, 48.4 GB (W8A16:
+  Trim bf16's forward; `Fp8Row::dequantize` through a code table on every
+  core, Omni-FP8 loads in 75 s against 259 s per element); QAD-v2 W4A4
+  29.3 s (8 × 3.6–3.8 s), 27.8 GB, W4A16 52.7 s; Omni Ref2VA (fox image)
+  FP8 115.2 s (8 × 14.1–14.6 s), 60.2 GB, NVFP4-QAD W4A4 84.3 s
+  (8 × 10.4–10.6 s), 32.6 GB. All clean, the same fox; 14–18 dB Y between
+  recipes (other samples of the scene). CUDA `check` 211 / 211.
 - The reference is FastVideo's `pipelines/basic/minimax_h3` (+ `pika_h3_flex`,
   `open_h3_regenerate_2k`) and the released configs. Checkpoint contracts that
   are easy to get wrong: channel-major patch features (`patchify`), the

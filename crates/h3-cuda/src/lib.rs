@@ -122,7 +122,7 @@ enum Quant {
     /// `act4`: W4A4, the codes and scales in cuBLASLt's FP4 layout (even
     /// column low, `VEC16_UE4M3` scale tiles) for the FP4 tensor cores.
     Nvfp4 {
-        alpha: f32,
+        nv: NvParts,
         first_high: bool,
         act4: bool,
     },
@@ -130,6 +130,41 @@ enum Quant {
     /// `VEC32_UE8M0` swizzle in the table buffer: the FP8 tensor-core GEMM on
     /// sm_100+ (activations quantized per call), expanded to bf16 elsewhere.
     Mxfp8,
+}
+
+/// An NVFP4 weight's tensor scales: `(first row, alpha)` per part (one part
+/// unless a fused matrix keeps one per linear, at most four), and the W4A4
+/// activations' fixed encode scale (`Nvfp4::act_scale`; 0: the call's
+/// maximum).
+#[derive(Clone, Copy, PartialEq)]
+struct NvParts {
+    parts_buf: [(usize, f32); 4],
+    count: usize,
+    enc: f32,
+}
+
+impl NvParts {
+    fn new(q: &Nvfp4) -> Self {
+        let p = q.alpha_parts();
+        assert!(
+            p.len() <= 4,
+            "an NVFP4 weight of {} parts (at most 4)",
+            p.len()
+        );
+        let mut parts_buf = [(0, 0.0); 4];
+        for (j, &(s, _, a)) in p.iter().enumerate() {
+            parts_buf[j] = (s, a);
+        }
+        Self {
+            parts_buf,
+            count: p.len(),
+            enc: q.act_scale.unwrap_or(0.0),
+        }
+    }
+
+    fn parts(&self) -> &[(usize, f32)] {
+        &self.parts_buf[..self.count]
+    }
 }
 
 #[derive(Default)]
@@ -463,9 +498,11 @@ struct Lt {
     mx_plans: std::sync::Mutex<
         std::collections::HashMap<(usize, usize, usize, usize, u8), Option<LtPlan>>,
     >,
-    /// NVFP4 W4A4 plans by `(n, k, rows, epi)`.
-    fp4_plans:
-        std::sync::Mutex<std::collections::HashMap<(usize, usize, usize, u8), Option<LtPlan>>>,
+    /// NVFP4 W4A4 plans by `(n, k, rows, ldc, epi)` (`n` the rows of one
+    /// part of the weight, `ldc` the whole output's width).
+    fp4_plans: std::sync::Mutex<
+        std::collections::HashMap<(usize, usize, usize, usize, u8), Option<LtPlan>>,
+    >,
 }
 
 // SAFETY: the handles are only used from the thread that owns the backend,
@@ -2005,7 +2042,7 @@ impl Backend for Cuda {
             cols: q.cols,
             quant: Some((
                 Quant::Nvfp4 {
-                    alpha: q.alpha,
+                    nv: NvParts::new(q),
                     first_high,
                     act4: q.act4,
                 },
@@ -2238,28 +2275,23 @@ impl Backend for Cuda {
         let mut scratch = self.q8_scratch.lock().unwrap();
         let mut mx_scratch = self.mx_scratch.lock().unwrap();
         let mut nv_scratch = self.nv_scratch.lock().unwrap();
-        if let Some((
-            Quant::Nvfp4 {
-                alpha: walpha,
-                act4: true,
-                ..
-            },
-            wscales,
-            _,
-        )) = &w.quant
-        {
-            // NVFP4 W4A4: the call's maximum, then the FP4 tensor cores
-            // (sm_100+) on E2M1 codes with VEC16_UE4M3 scales and the tensor
-            // scale as a device-side alpha; elsewhere the activations are
-            // rounded into bf16 (`Nvfp4::round_rows`) and the GEMM below runs
-            // on the expanded weight.
+        if let Some((Quant::Nvfp4 { nv, act4: true, .. }, wscales, _)) = &w.quant {
+            // NVFP4 W4A4: the activations' tensor scale (the call's maximum,
+            // or the weight's fixed one), then the FP4 tensor cores (sm_100+)
+            // on E2M1 codes with VEC16_UE4M3 scales and each part's tensor
+            // scale times the activations' decode as a device-side alpha (one
+            // GEMM per part of a fused matrix whose parts keep their own
+            // scale, into its columns of y); elsewhere the activations are
+            // rounded into bf16 (`Nvfp4::round_rows_with`) and the GEMM below
+            // runs on the expanded weight.
             let codes_len = (rows * k).div_ceil(2);
             let sc_len = h3_core::quant::nvfp4_scale_len(rows, k);
             if nv_scratch.as_ref().is_none_or(|(_, c, s, a)| {
                 c.len < codes_len.div_ceil(2) || s.len < sc_len.div_ceil(2) || a.len < rows * k
             }) {
                 *nv_scratch = Some((
-                    self.alloc(8),
+                    // 8 f32 (16 bf16 slots): amax, alpha, beta, -, the parts' alphas.
+                    self.alloc(16),
                     self.alloc(codes_len.div_ceil(2)),
                     self.alloc(sc_len.div_ceil(2)),
                     self.alloc(rows * k),
@@ -2269,13 +2301,16 @@ impl Backend for Cuda {
             let stp = self.ptr(state);
             self.launch(&self.f.nv_prep, (1, 1, 1), (1, 1, 1), &[Arg::P(stp)]);
             let total = rows * k;
-            self.launch(
-                &self.f.nv_amax,
-                ((total.div_ceil(256)).clamp(1, 1024) as u32, 1, 1),
-                (256, 1, 1),
-                &[Arg::P(xp), Arg::L(total as i64), Arg::P(stp)],
-            );
+            if nv.enc <= 0.0 {
+                self.launch(
+                    &self.f.nv_amax,
+                    ((total.div_ceil(256)).clamp(1, 1024) as u32, 1, 1),
+                    (256, 1, 1),
+                    &[Arg::P(xp), Arg::L(total as i64), Arg::P(stp)],
+                );
+            }
             let blocks = total / 16;
+            let a = |j: usize| nv.parts().get(j).map_or(0.0, |p| p.1);
             let quant = |mode: i32, out: u64| {
                 self.launch(
                     &self.f.nv_quant,
@@ -2286,7 +2321,11 @@ impl Backend for Cuda {
                         Arg::L(blocks as i64),
                         Arg::I(k as i32),
                         Arg::P(stp),
-                        Arg::F(*walpha),
+                        Arg::F(nv.enc),
+                        Arg::F(a(0)),
+                        Arg::F(a(1)),
+                        Arg::F(a(2)),
+                        Arg::F(a(3)),
                         Arg::P(self.ptr(codes)),
                         Arg::P(self.ptr(ascales)),
                         Arg::P(out),
@@ -2294,101 +2333,126 @@ impl Backend for Cuda {
                     ],
                 )
             };
-            let aligned = (y_row * n) % 8 == 0 && n % 32 == 0;
-            if let (Some(lt), true, true) = (
-                &self.lt,
-                self.sm_major >= 10 && !self.no_fp8 && aligned,
-                k % 32 == 0,
-            ) {
+            // Parts: (first row, rows, alpha pointer). A part's weight scales
+            // start at a 128-row tile, so later parts need 128-aligned starts.
+            let np = nv.parts();
+            let parts: Vec<(usize, usize, u64)> = if np.len() == 1 {
+                vec![(0, n, stp + 4)]
+            } else {
+                (0..np.len())
+                    .map(|j| {
+                        let s = np[j].0;
+                        let e = np.get(j + 1).map_or(n, |p| p.0);
+                        (s, e - s, stp + 16 + 4 * j as u64)
+                    })
+                    .collect()
+            };
+            let aligned = (y_row * n).is_multiple_of(8)
+                && k.is_multiple_of(32)
+                && parts
+                    .iter()
+                    .all(|&(s, len, _)| s.is_multiple_of(128) && len.is_multiple_of(32));
+            if let (Some(lt), true) = (&self.lt, self.sm_major >= 10 && !self.no_fp8 && aligned) {
                 let epi: u8 = match (bias.is_some(), act) {
                     (false, _) => 0,
                     (true, Act::GeluTanh) => 2,
                     (true, _) => 1,
                 };
                 let mut plans = lt.fp4_plans.lock().unwrap();
-                let epi = if epi == 2
-                    && plans
-                        .entry((n, k, rows, 2))
-                        .or_insert_with(|| lt.plan_fp4(n, k, rows, n, 2))
-                        .is_none()
-                {
+                let mut plan = |len: usize, epi: u8| {
+                    plans
+                        .entry((len, k, rows, n, epi))
+                        .or_insert_with(|| lt.plan_fp4(len, k, rows, n, epi))
+                        .is_some()
+                };
+                // A GELU epilogue cuBLASLt declines falls back to bias only + a pass.
+                let epi = if epi == 2 && !parts.iter().all(|p| plan(p.1, 2)) {
                     1
                 } else {
                     epi
                 };
-                if let Some(p) = plans
-                    .entry((n, k, rows, epi))
-                    .or_insert_with(|| lt.plan_fp4(n, k, rows, n, epi))
-                    .as_mut()
-                {
+                if parts.iter().all(|p| plan(p.1, epi)) {
                     quant(0, 0);
-                    let (ap, bp) = (self.ptr(&w.buf), self.ptr(codes));
-                    let (asp, bsp) = (self.ptr(wscales), self.ptr(ascales));
-                    let (alpha_p, beta_p) = (stp + 4, stp + 8);
+                    let cb = (k / 16).div_ceil(4);
+                    let bp = self.ptr(codes);
+                    let bsp = self.ptr(ascales);
+                    let beta_p = stp + 8;
                     let ws = lt.workspace_ptr();
-                    // SAFETY: the plan's layouts match these extents; the scale
-                    // tensors are VEC16_UE4M3 of the two operands; alpha / beta
-                    // are f32 in the state buffer (POINTER_MODE_DEVICE); bias
-                    // holds n bf16 values; workspace is LT_WORKSPACE.
-                    let tag = || {
-                        format!(
-                            "gemm nvfp4 w4a4{} n={n} k={k}{}",
-                            if epi == 2 { "+gelu" } else { "" },
-                            if rows < 1024 { " (small)" } else { "" }
-                        )
-                    };
-                    self.count_flops(rows, n, k);
-                    let run = |p: &LtPlan| unsafe {
-                        use lt_sys::cublasLtMatmulDescAttributes_t as A;
-                        for (attr, v) in [
-                            (A::CUBLASLT_MATMUL_DESC_A_SCALE_POINTER, asp),
-                            (A::CUBLASLT_MATMUL_DESC_B_SCALE_POINTER, bsp),
-                        ] {
-                            lt_result::set_matmul_desc_attribute(
-                                p.desc,
-                                attr,
-                                (&v) as *const u64 as *const _,
-                                8,
+                    for &(s, len, alpha_p) in &parts {
+                        let p = plans
+                            .get_mut(&(len, k, rows, n, epi))
+                            .and_then(Option::as_mut)
+                            .expect("planned above");
+                        let ap = self.ptr(&w.buf) + (s * k / 2) as u64;
+                        let asp = self.ptr(wscales) + ((s / 128) * cb * 512) as u64;
+                        let biasp = bias.map(|b| self.ptr(b) + (s * 2) as u64);
+                        let ypp = yp + (s * 2) as u64;
+                        let tag = || {
+                            format!(
+                                "gemm nvfp4 w4a4{} n={len} k={k}{}",
+                                if epi == 2 { "+gelu" } else { "" },
+                                if rows < 1024 { " (small)" } else { "" }
                             )
-                            .expect("lt fp4 scale");
-                        }
-                        if let Some(b) = bias {
-                            let bp = self.ptr(b);
-                            lt_result::set_matmul_desc_attribute(
+                        };
+                        self.count_flops(rows, len, k);
+                        // SAFETY: the plan's layouts match these extents (len
+                        // weight rows from row s, ldc = n); the scale tensors
+                        // are VEC16_UE4M3 tiles of the two operands (s a
+                        // multiple of 128); alpha / beta are f32 in the state
+                        // buffer (POINTER_MODE_DEVICE); bias holds len bf16
+                        // values from s; workspace is LT_WORKSPACE.
+                        let run = |p: &LtPlan| unsafe {
+                            use lt_sys::cublasLtMatmulDescAttributes_t as A;
+                            for (attr, v) in [
+                                (A::CUBLASLT_MATMUL_DESC_A_SCALE_POINTER, asp),
+                                (A::CUBLASLT_MATMUL_DESC_B_SCALE_POINTER, bsp),
+                            ] {
+                                lt_result::set_matmul_desc_attribute(
+                                    p.desc,
+                                    attr,
+                                    (&v) as *const u64 as *const _,
+                                    8,
+                                )
+                                .expect("lt fp4 scale");
+                            }
+                            if let Some(bp) = biasp {
+                                lt_result::set_matmul_desc_attribute(
+                                    p.desc,
+                                    A::CUBLASLT_MATMUL_DESC_BIAS_POINTER,
+                                    (&bp) as *const u64 as *const _,
+                                    8,
+                                )
+                                .expect("lt fp4 bias");
+                            }
+                            lt_result::matmul(
+                                lt.handle,
                                 p.desc,
-                                A::CUBLASLT_MATMUL_DESC_BIAS_POINTER,
-                                (&bp) as *const u64 as *const _,
-                                8,
+                                alpha_p as *const _,
+                                beta_p as *const _,
+                                ap as *const _,
+                                p.a,
+                                bp as *const _,
+                                p.b,
+                                ypp as *const _,
+                                p.c,
+                                ypp as *mut _,
+                                p.c,
+                                &p.algo,
+                                ws as *mut _,
+                                LT_WORKSPACE,
+                                self.stream.cu_stream() as *mut _,
                             )
-                            .expect("lt fp4 bias");
+                            .expect("cublasLt fp4 matmul");
+                        };
+                        self.timed(tag, || run(p));
+                        if !p.tuned {
+                            // The first call on a shape times every candidate
+                            // (`H3_CUDA_LT_NTH=i` pins one), then y is
+                            // recomputed with the winner: the timing runs
+                            // left their own.
+                            self.tune_lt(lt, p, ap, bp, ypp, Some((alpha_p, beta_p)));
+                            run(p);
                         }
-                        lt_result::matmul(
-                            lt.handle,
-                            p.desc,
-                            alpha_p as *const _,
-                            beta_p as *const _,
-                            ap as *const _,
-                            p.a,
-                            bp as *const _,
-                            p.b,
-                            yp as *const _,
-                            p.c,
-                            yp as *mut _,
-                            p.c,
-                            &p.algo,
-                            ws as *mut _,
-                            LT_WORKSPACE,
-                            self.stream.cu_stream() as *mut _,
-                        )
-                        .expect("cublasLt fp4 matmul");
-                    };
-                    self.timed(tag, || run(p));
-                    if !p.tuned {
-                        // The first call on a shape times every candidate
-                        // (`H3_CUDA_LT_NTH=i` pins one), then y is recomputed
-                        // with the winner: the timing runs left their own.
-                        self.tune_lt(lt, p, ap, bp, yp, Some((alpha_p, beta_p)));
-                        run(p);
                     }
                     let left = if act == Act::GeluTanh && epi == 2 {
                         0
@@ -2785,24 +2849,34 @@ impl Backend for Cuda {
                         ],
                     ),
                     Quant::Nvfp4 {
-                        alpha,
+                        nv,
                         first_high,
                         act4,
-                    } => self.launch(
-                        &self.f.dequant_nvfp4,
-                        Self::elems(n * k),
-                        (256, 1, 1),
-                        &[
-                            Arg::P(self.ptr(dst)),
-                            Arg::P(self.ptr(&w.buf)),
-                            Arg::P(self.ptr(scales)),
-                            Arg::L((n * k) as i64),
-                            Arg::I(k as i32),
-                            Arg::F(*alpha),
-                            Arg::I(*first_high as i32),
-                            Arg::I(*act4 as i32),
-                        ],
-                    ),
+                    } => {
+                        // One launch per part of a matrix whose parts keep
+                        // their own tensor scale.
+                        let np = nv.parts();
+                        for (j, &(r0, alpha)) in np.iter().enumerate() {
+                            let r1 = np.get(j + 1).map_or(n, |p| p.0);
+                            let len = (r1 - r0) * k;
+                            self.launch(
+                                &self.f.dequant_nvfp4,
+                                Self::elems(len),
+                                (256, 1, 1),
+                                &[
+                                    Arg::P(self.ptr(dst) + (r0 * k * 2) as u64),
+                                    Arg::P(self.ptr(&w.buf)),
+                                    Arg::P(self.ptr(scales)),
+                                    Arg::L(len as i64),
+                                    Arg::I(k as i32),
+                                    Arg::F(alpha),
+                                    Arg::I(*first_high as i32),
+                                    Arg::I(*act4 as i32),
+                                    Arg::L(r0 as i64),
+                                ],
+                            );
+                        }
+                    }
                     Quant::Mxfp8 => self.launch(
                         &self.f.dequant_mxfp8,
                         Self::elems(n * k),

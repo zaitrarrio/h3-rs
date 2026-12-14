@@ -2665,15 +2665,19 @@ __device__ __forceinline__ float e4m3(unsigned b) {
     if (exp == 15 && man == 7.0f) return __int_as_float(0x7fc00000);
     return sign * (1.0f + man / 8.0f) * exp2f((float)(exp - 7));
 }
-extern "C" __global__ void fw_dequant_nvfp4(u64 out_, u64 q_, u64 s_, long n, int cols, float alpha, int first_high, int swz) {
+// Rows from row0 on (one launch per part of a matrix whose parts keep their own tensor scale, alpha);
+// out starts at row0.
+extern "C" __global__ void fw_dequant_nvfp4(u64 out_, u64 q_, u64 s_, long n, int cols, float alpha, int first_high, int swz,
+                                            long row0) {
     bf16_t* out = (bf16_t*)out_;
     const unsigned char* q = (const unsigned char*)q_;
     const unsigned char* s = (const unsigned char*)s_;
     long i = (long)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
-    const long r = i / cols; const int c = (int)(i - r * cols);
-    const int shift = ((int)(i & 1) ^ first_high) * 4;   // ComfyUI packs the first code in the high nibble
-    const unsigned code = (q[i >> 1] >> shift) & 15u;
+    const long gi = row0 * cols + i;
+    const long r = gi / cols; const int c = (int)(gi - r * cols);
+    const int shift = ((int)(gi & 1) ^ first_high) * 4;   // ComfyUI packs the first code in the high nibble
+    const unsigned code = (q[gi >> 1] >> shift) & 15u;
     // swz: the scales in cuBLASLt's VEC16_UE4M3 tiles (a W4A4 weight), else row-major.
     const long si = swz ? mx_scale_offset(r, c / 16, ((cols / 16) + 3) / 4) : r * (cols / 16) + c / 16;
     const float sc = e4m3(s[si]);
@@ -2681,7 +2685,8 @@ extern "C" __global__ void fw_dequant_nvfp4(u64 out_, u64 q_, u64 s_, long n, in
 }
 
 // ---------------------------------------------------------------- NVFP4 W4A4 (h3_core::quant::Nvfp4::round_rows)
-// The per-call state: s[0] the activation maximum (float bits), s[1] the GEMM's alpha, s[2] its beta (0).
+// The per-call state: s[0] the activation maximum (float bits), s[1] the GEMM's alpha, s[2] its beta (0),
+// s[4..8] the alphas of a fused matrix's parts (fw_nv_quant writes them).
 extern "C" __global__ void fw_nv_prep(u64 s_) {
     unsigned* s = (unsigned*)s_;
     s[0] = 0u;
@@ -2731,20 +2736,36 @@ __device__ __forceinline__ unsigned nv_e2m1(float v) {
 // One thread per 16-column block of x[rows, k] (bf16), with the call's maximum in s[0]:
 // scale byte e4m3(amax_b / 6 · encode), codes e2m1(v · (encode / scale)) (quant::nvfp4_block, the same
 // f32 operations in the same order, no contraction).
-// mode 0: codes two per byte (even column low) + VEC16_UE4M3 scales for the FP4 GEMM, and alpha_w · decode
-//         into s[1]; mode 1: the decoded values e2m1 · scale · decode back to bf16 (the emulation path).
-extern "C" __global__ void fw_nv_quant(u64 x_, long blocks, int k, u64 s_, float alpha_w, u64 codes_, u64 scales_,
-                                       u64 out_, int mode) {
+// enc_fixed > 0: that encode scale instead (Nvfp4::act_scale, quant::nvfp4_fixed), decode = 1 / encode.
+// mode 0: codes two per byte (even column low) + VEC16_UE4M3 scales for the FP4 GEMM, and a_j · decode
+//         into s[1] (part 0) and s[4 + j] (the parts of a fused matrix); mode 1: the decoded values
+//         e2m1 · scale · decode back to bf16 (the emulation path).
+extern "C" __global__ void fw_nv_quant(u64 x_, long blocks, int k, u64 s_, float enc_fixed, float a0, float a1,
+                                       float a2, float a3, u64 codes_, u64 scales_, u64 out_, int mode) {
     const bf16_t* x = (const bf16_t*)x_;
     const long blk = (long)blockIdx.x * blockDim.x + threadIdx.x;
     if (blk >= blocks) return;
-    const float amax = __uint_as_float(((const unsigned*)s_)[0]);
     float enc = 0.0f, dec = 0.0f;
-    if (amax > 0.0f && amax <= 3.402823466e38f) {
-        enc = __fdiv_rn(2688.0f, amax);
-        dec = __fdiv_rn(amax, 2688.0f);
+    if (enc_fixed > 0.0f) {
+        if (enc_fixed <= 3.402823466e38f) {
+            enc = enc_fixed;
+            dec = __fdiv_rn(1.0f, enc_fixed);
+        }
+    } else {
+        const float amax = __uint_as_float(((const unsigned*)s_)[0]);
+        if (amax > 0.0f && amax <= 3.402823466e38f) {
+            enc = __fdiv_rn(2688.0f, amax);
+            dec = __fdiv_rn(amax, 2688.0f);
+        }
     }
-    if (blk == 0 && mode == 0) ((float*)s_)[1] = __fmul_rn(dec, alpha_w);
+    if (blk == 0 && mode == 0) {
+        float* st = (float*)s_;
+        st[1] = __fmul_rn(dec, a0);
+        st[4] = __fmul_rn(dec, a0);
+        st[5] = __fmul_rn(dec, a1);
+        st[6] = __fmul_rn(dec, a2);
+        st[7] = __fmul_rn(dec, a3);
+    }
     const int groups = k >> 4;
     const long row = blk / groups;
     const int g = (int)(blk - row * groups);

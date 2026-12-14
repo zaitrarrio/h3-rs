@@ -79,6 +79,8 @@ fn nvfp4_of(src: &SafetensorsDir, key: &str, rows: usize, cols: usize) -> Result
         cols,
         first_high: false,
         act4: false,
+        row_alpha: Vec::new(),
+        act_scale: None,
     })
 }
 

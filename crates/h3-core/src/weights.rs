@@ -395,9 +395,19 @@ impl WeightSource for SafetensorsDir {
                 )));
             }
             let alpha = self.scalar(&format!("{m}::_nvfp4_alpha"))?;
-            return Ok(Some(Stored::Nvfp4(Nvfp4::from_stored(
-                &data, sdata, alpha, rows, cols, false,
-            ))));
+            // FastVideo's activation scale for W4A4: the export's calibrated
+            // `_nvfp4_input_global_sf` (the FFN's), else the unit scale
+            // (`NVFP4QuantizeMethod.apply`).
+            let isf = format!("{m}::_nvfp4_input_global_sf");
+            let act = if self.contains_raw(&isf) {
+                self.scalar(&isf)?
+            } else {
+                1.0
+            };
+            return Ok(Some(Stored::Nvfp4(Nvfp4 {
+                act_scale: Some(act),
+                ..Nvfp4::from_stored(&data, sdata, alpha, rows, cols, false)
+            })));
         }
         // Diffusers / NVIDIA ModelOpt NVFP4 (FastVideo's FastH3 V1/V2 NVFP4
         // repos): a plain `{key}.weight` U8 `[rows, cols/2]` of E2M1 codes,
@@ -432,6 +442,24 @@ impl WeightSource for SafetensorsDir {
         let wname = format!("{key}.weight");
         if self.contains_raw(&wname) {
             let (dt, shape, data) = self.bytes(&wname)?;
+            if dt == Dtype::F8_E4M3 && shape.len() == 2 {
+                // FastVideo's FP8 per-channel checkpoints (`quant::Fp8Row`):
+                // E4M3 codes and an f32 `{key}.weight_scale` `[rows, 1]`.
+                let sname = format!("{key}.weight_scale");
+                let (sdt, sshape, _) = self.raw(&sname)?;
+                if sdt != Dtype::F32 || squeeze(&sshape) != squeeze(&[shape[0]]) {
+                    return Err(bad(format!(
+                        "fp8 scales are {sdt:?} {sshape:?} for codes {shape:?}"
+                    )));
+                }
+                let scales = self.get(&sname, &sshape)?;
+                return Ok(Some(Stored::Fp8Row(crate::quant::Fp8Row {
+                    codes: data.into_owned(),
+                    scales,
+                    rows: shape[0],
+                    cols: shape[1],
+                })));
+            }
             if dt == Dtype::U8 && shape.len() == 2 {
                 let (rows, cols) = (shape[0], 2 * shape[1]);
                 let sname = format!("{key}.weight_scale");
@@ -1694,6 +1722,8 @@ mod tests {
         match src.stored("transformer_blocks.0.ff.net.0.proj").unwrap() {
             Some(Stored::Nvfp4(q)) => {
                 assert_eq!((q.rows, q.cols, q.alpha), (128, 32, 2.0));
+                // No `_nvfp4_input_global_sf`: FastVideo's unit activation scale.
+                assert_eq!(q.act_scale, Some(1.0));
                 let d = q.dequantize();
                 assert_eq!(d[0], 1.0);
                 assert_eq!(d[1], 2.0);
@@ -1710,6 +1740,66 @@ mod tests {
             )
             .is_empty()
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn fp8_per_channel_and_nvfp4_input_scale_stored() {
+        let dir = std::env::temp_dir().join(format!("h3-fp8-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // FP8: 2 rows x 3 cols, E4M3 codes 0x38 (1.0), 0x40 (2.0), 0xB8 (-1.0).
+        let codes = vec![0x38u8, 0x40, 0xB8, 0x40, 0x38, 0x38];
+        let sc: Vec<u8> = [0.5f32, 4.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        // NVFP4 export with a calibrated activation scale.
+        let nv = vec![0x21u8; 128 * 16];
+        let nvs = vec![0x38u8; 128 * 4];
+        let one = 1.0f32.to_le_bytes().to_vec();
+        let isf = 3.5f32.to_le_bytes().to_vec();
+        use safetensors::{Dtype, tensor::TensorView};
+        safetensors::serialize_to_file(
+            [
+                (
+                    "blk.attn.to_q.weight",
+                    TensorView::new(Dtype::F8_E4M3, vec![2, 3], &codes).unwrap(),
+                ),
+                (
+                    "blk.attn.to_q.weight_scale",
+                    TensorView::new(Dtype::F32, vec![2, 1], &sc).unwrap(),
+                ),
+                (
+                    "b.ff.fc_out::_nvfp4_weight",
+                    TensorView::new(Dtype::U8, vec![128, 16], &nv).unwrap(),
+                ),
+                (
+                    "b.ff.fc_out::_nvfp4_weight_scale",
+                    TensorView::new(Dtype::U8, vec![128, 4], &nvs).unwrap(),
+                ),
+                (
+                    "b.ff.fc_out::_nvfp4_alpha",
+                    TensorView::new(Dtype::F32, vec![], &one).unwrap(),
+                ),
+                (
+                    "b.ff.fc_out::_nvfp4_input_global_sf",
+                    TensorView::new(Dtype::F32, vec![], &isf).unwrap(),
+                ),
+            ],
+            None,
+            &dir.join("m.safetensors"),
+        )
+        .unwrap();
+        let src = SafetensorsDir::open(&dir).unwrap();
+        assert!(src.has_linear("blk.attn.to_q"));
+        match src.stored("blk.attn.to_q").unwrap() {
+            Some(Stored::Fp8Row(q)) => {
+                assert_eq!((q.rows, q.cols), (2, 3));
+                assert_eq!(q.dequantize(), vec![0.5, 1.0, -0.5, 8.0, 4.0, 4.0]);
+            }
+            other => panic!("{other:?}"),
+        }
+        match src.stored("b.ff.net.2").unwrap() {
+            Some(Stored::Nvfp4(q)) => assert_eq!(q.act_scale, Some(3.5)),
+            other => panic!("{other:?}"),
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 }

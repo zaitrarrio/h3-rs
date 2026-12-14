@@ -66,8 +66,11 @@ inline float e4m3_decode(uint b) {
     if ((b & 0x80u) != 0u) { sign = -1.0f; }
     int e = int((b >> 3u) & 0xFu);
     float m = float(b & 7u);
-    if (e == 0) { return sign * m / 512.0f; }
-    return sign * (1.0f + m / 8.0f) * exp2(float(e - 7));
+    if (e == 0) { return sign * m * (1.0f / 512.0f); }
+    // The power of two by bitcast, not exp2 (fast math need not return it
+    // exactly; nv_act.wgsl's twin): an off scale flips the E2M1 ties that a
+    // unit activation scale makes common.
+    return sign * (1.0f + m / 8.0f) * as_type<float>(uint(e - 7 + 127) << 23u);
 }
 // E2M1 value of v: round to nearest even, saturate at +-6 (cvt.rn.satfinite.e2m1x2).
 inline float e2m1_value(float v) {

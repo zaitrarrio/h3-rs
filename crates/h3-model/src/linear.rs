@@ -129,12 +129,19 @@ pub fn lora_branches() -> bool {
     !std::env::var("H3_LORA_MERGE").is_ok_and(|v| v == "1")
 }
 
-/// Whether stored NVFP4 weights run W4A4 (`H3_NVFP4_A4=1`): the activations
-/// through NVFP4 as well, on the FP4 tensor cores on sm_100+ (ComfyUI's
-/// recipe for these files), instead of bf16 activations against the weights
-/// expanded per GEMM. Opt-in: it moves the numerics.
-pub fn nvfp4_act4() -> bool {
-    std::env::var("H3_NVFP4_A4").is_ok_and(|v| v == "1")
+/// Whether a stored NVFP4 weight runs W4A4: the activations through NVFP4
+/// as well, on the FP4 tensor cores on sm_100+, instead of bf16 activations
+/// against the weights expanded per GEMM. `H3_NVFP4_A4=1` / `=0` decide;
+/// unset, a weight that carries its release's activation scale
+/// ([`Nvfp4::act_scale`]: FastVideo's NVFP4 exports, the QAD releases
+/// trained for W4A4) runs W4A4 and the others (ComfyUI / ModelOpt files)
+/// W4A16.
+pub fn nvfp4_act4(q: &Nvfp4) -> bool {
+    match std::env::var("H3_NVFP4_A4").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => q.act_scale.is_some(),
+    }
 }
 
 /// A page-lock guard ([`Backend::pin_host`]); dropped before its buffer.
@@ -282,6 +289,10 @@ pub fn load_host(
             .ok_or_else(|| err(format!("`{k}` is not in the manifest")))?;
         let (o, i) = (shape[0], shape[1..].iter().product::<usize>());
         match src.stored(k)? {
+            // FP8 per-channel checkpoints run as their dequantized weight
+            // (W8A16: the device holds it in its native precision, or
+            // `quant` re-quantizes it like a bf16 checkpoint).
+            Some(Stored::Fp8Row(q)) => w.extend(q.dequantize()),
             Some(s) if !touched => {
                 if s.shape() != (o, i) {
                     return Err(err(format!(
@@ -396,7 +407,7 @@ pub fn load_host(
             .collect();
         match Nvfp4::concat(parts.clone()) {
             Some(q) => HostWeight::Nvfp4(Nvfp4 {
-                act4: nvfp4_act4(),
+                act4: nvfp4_act4(&q),
                 ..q
             }),
             None => {

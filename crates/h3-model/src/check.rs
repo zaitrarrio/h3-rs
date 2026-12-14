@@ -1180,6 +1180,47 @@ fn ops<B: Backend>(p: &mut Pair<'_, B>, rng: &mut Rng) {
             }
         }
     }
+    // NVFP4 as FastVideo's exports load (the QAD releases): a fused matrix
+    // whose parts keep their own tensor scale (`Nvfp4::row_alpha`), W4A16, and
+    // W4A4 under the release's fixed activation scales (`Nvfp4::act_scale`:
+    // the unit one of the attention linears, a calibrated one of the FFN's).
+    // The first shape's parts start at 128-row tiles (one FP4 GEMM per part
+    // on CUDA), the second's do not (the emulation path). Their own draws, so
+    // the cases after them keep the inputs they had.
+    let mut nr = Rng::new(1183);
+    for &(m, k, parts, act) in &[
+        (200usize, 256usize, &[128usize, 128, 64][..], Act::GeluTanh),
+        (37, 64, &[64, 32][..], Act::None),
+    ] {
+        let n: usize = parts.iter().sum();
+        let x = nr.normal((m + 3) * k);
+        let b = nr.normal(n);
+        let qs: Vec<Nvfp4> = parts
+            .iter()
+            .zip([1.0f32, 0.25, 2.0])
+            .map(|(&r, alpha)| Nvfp4 {
+                alpha,
+                ..synth_nvfp4(&nr.uniform(r * k, 0.2), r, k)
+            })
+            .collect();
+        let fused = Nvfp4::concat(qs).expect("same layout");
+        assert_eq!(fused.alpha_parts().len(), parts.len());
+        let shape = format!("{m}x{k}x{n} parts {parts:?}");
+        p.op(format!("linear nvfp4 {shape}"), |r| {
+            r.linear(&x, 3, m, &Mat::Nvfp4(&fused), Some(&b), act, m + 2, 2)
+        });
+        for enc in [1.0f32, 3.7] {
+            let q = Nvfp4 {
+                act4: true,
+                act_scale: Some(enc),
+                ..fused.clone()
+            };
+            p.op(
+                format!("linear nvfp4 w4a4 act-scale {enc} {shape} {act:?}"),
+                |r| r.linear(&x, 3, m, &Mat::Nvfp4(&q), Some(&b), act, m + 2, 2),
+            );
+        }
+    }
     // MXFP8 with n a multiple of 256: the CUDA backend splits such GEMMs along N
     // when `H3_CUDA_MX_SPLIT_MIN` allows (the default threshold is 24576).
     {
@@ -1880,6 +1921,8 @@ pub fn synth_nvfp4(w: &[f32], rows: usize, cols: usize) -> Nvfp4 {
         cols,
         first_high: false,
         act4: false,
+        row_alpha: Vec::new(),
+        act_scale: None,
     }
 }
 
