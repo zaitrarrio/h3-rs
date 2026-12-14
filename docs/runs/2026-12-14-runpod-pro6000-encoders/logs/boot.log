@@ -1,0 +1,135 @@
+== boot Mon Dec 14 20:21:05 UTC 2026 pod 4fayaffkgts2nk
+Mon Dec 14 20:21:05 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 595.112.07             Driver Version: 595.112.07     CUDA Version: 13.2     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA RTX PRO 6000 Blac...    On  |   00000000:89:00.0 Off |                    0 |
+| N/A   32C    P8             31W /  600W |       0MiB /  97887MiB |      0%      Default |
+|                                         |                        |             Disabled |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+weights: R2
+               total        used        free      shared  buff/cache   available
+Mem:            2015         123         305         112        1586        1767
+Swap:              0           0           0
+128
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         400G  105M  400G   1% /
+debconf: delaying package configuration, since apt-utils is not installed
+apt ok
+binary ok
+R2: 75 files, 200495546394 bytes
+weights: /w/h3-base/text_encoder/model-00001-of-00014.safetensors range 12: cut a slow GET (3.62 MB/s after 18.1 s (recent ranges 11 MB/s)), 65367186 of 67108864 bytes in; fetching the rest again
+weights: 5.0 / 200.5 GB, 0.16 GB/s
+weights: 8.7 / 200.5 GB, 0.14 GB/s
+weights: 12.3 / 200.5 GB, 0.13 GB/s
+weights: 15.9 / 200.5 GB, 0.13 GB/s
+weights: 20.1 / 200.5 GB, 0.13 GB/s
+weights: 24.5 / 200.5 GB, 0.14 GB/s
+weights: 28.1 / 200.5 GB, 0.13 GB/s
+weights: 31.7 / 200.5 GB, 0.13 GB/s
+weights: /w/h3-base/text_encoder/model-00006-of-00014.safetensors range 44: cut a slow GET (1.19 MB/s after 52.0 s (recent ranges 4 MB/s)), 62168989 of 67108864 bytes in; fetching the rest again
+weights: 35.0 / 200.5 GB, 0.13 GB/s
+weights: 37.7 / 200.5 GB, 0.13 GB/s
+weights: 40.0 / 200.5 GB, 0.12 GB/s
+weights: 42.5 / 200.5 GB, 0.12 GB/s
+weights: 45.0 / 200.5 GB, 0.12 GB/s
+weights: 47.5 / 200.5 GB, 0.11 GB/s
+weights: 49.7 / 200.5 GB, 0.11 GB/s
+weights: 52.0 / 200.5 GB, 0.11 GB/s
+weights: 55.6 / 200.5 GB, 0.11 GB/s
+weights: 59.2 / 200.5 GB, 0.11 GB/s
+weights: 62.8 / 200.5 GB, 0.11 GB/s
+weights: 67.8 / 200.5 GB, 0.11 GB/s
+weights: 71.4 / 200.5 GB, 0.11 GB/s
+weights: /w/h3-base/vae/diffusion_pytorch_model-00001-of-00003.safetensors range 41: cut a slow GET (0.59 MB/s after 20.3 s (recent ranges 4 MB/s)), 11870208 of 67108864 bytes in; fetching the rest again
+weights: /w/h3-base/vae/diffusion_pytorch_model-00001-of-00003.safetensors range 70: cut a slow GET (0.48 MB/s after 20.3 s (recent ranges 4 MB/s)), 9707520 of 67108864 bytes in; fetching the rest again
+weights: 75.0 / 200.5 GB, 0.11 GB/s
+weights: /w/h3-base/vae/diffusion_pytorch_model-00001-of-00003.safetensors range 54: cut a slow GET (1.27 MB/s after 50.5 s (recent ranges 4 MB/s)), 64020444 of 67108864 bytes in; fetching the rest again
+weights: 78.6 / 200.5 GB, 0.11 GB/s
+weights: 82.2 / 200.5 GB, 0.11 GB/s
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00001-of-00006.safetensors range 76: cut a slow GET (0.92 MB/s after 20.1 s (recent ranges 4 MB/s)), 18538496 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00001-of-00006.safetensors range 54: cut a slow GET (1.30 MB/s after 42.6 s (recent ranges 5 MB/s)), 55500800 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00002-of-00006.safetensors range 14: cut a slow GET (0.99 MB/s after 20.1 s (recent ranges 5 MB/s)), 19800064 of 67108864 bytes in; fetching the rest again
+weights: 87.2 / 200.5 GB, 0.12 GB/s
+weights: 90.8 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00003-of-00006.safetensors range 24: cut a slow GET (0.84 MB/s after 20.1 s (recent ranges 4 MB/s)), 16785408 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00003-of-00006.safetensors range 18: cut a slow GET (1.00 MB/s after 30.7 s (recent ranges 4 MB/s)), 30613504 of 67108864 bytes in; fetching the rest again
+weights: 94.4 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00004-of-00006.safetensors range 1: cut a slow GET (0.87 MB/s after 20.1 s (recent ranges 4 MB/s)), 17506304 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00004-of-00006.safetensors range 17: cut a slow GET (0.71 MB/s after 20.2 s (recent ranges 4 MB/s)), 14426112 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00003-of-00006.safetensors range 69: cut a slow GET (0.99 MB/s after 44.2 s (recent ranges 4 MB/s)), 43851776 of 67108864 bytes in; fetching the rest again
+weights: 98.0 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00004-of-00006.safetensors range 28: cut a slow GET (1.12 MB/s after 49.1 s (recent ranges 4 MB/s)), 54796288 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00005-of-00006.safetensors range 4: cut a slow GET (0.51 MB/s after 20.2 s (recent ranges 4 MB/s)), 10231808 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00005-of-00006.safetensors range 6: cut a slow GET (0.65 MB/s after 20.2 s (recent ranges 4 MB/s)), 13115392 of 67108864 bytes in; fetching the rest again
+weights: 101.6 / 200.5 GB, 0.12 GB/s
+weights: 106.6 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-qad-v2/transformer/nvfp4_weights.safetensors range 37: cut a slow GET (0.69 MB/s after 20.1 s (recent ranges 4 MB/s)), 13770752 of 67108864 bytes in; fetching the rest again
+weights: 110.2 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-qad-v2/transformer/nvfp4_weights.safetensors range 76: cut a slow GET (1.00 MB/s after 27.6 s (recent ranges 4 MB/s)), 27533312 of 67108864 bytes in; fetching the rest again
+weights: 113.8 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-qad-v2/transformer/nvfp4_weights.safetensors range 92: cut a slow GET (1.00 MB/s after 46.4 s (recent ranges 4 MB/s)), 46407680 of 67108864 bytes in; fetching the rest again
+weights: 117.4 / 200.5 GB, 0.12 GB/s
+weights: 121.0 / 200.5 GB, 0.12 GB/s
+weights: 126.0 / 200.5 GB, 0.12 GB/s
+weights: 129.6 / 200.5 GB, 0.12 GB/s
+weights: 133.2 / 200.5 GB, 0.12 GB/s
+weights: 136.9 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00003-of-00014.safetensors range 24: cut a slow GET (0.51 MB/s after 20.1 s (recent ranges 4 MB/s)), 10362880 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00003-of-00014.safetensors range 59: cut a slow GET (0.24 MB/s after 20.2 s (recent ranges 4 MB/s)), 4792320 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00003-of-00014.safetensors range 12: cut a slow GET (1.22 MB/s after 48.0 s (recent ranges 4 MB/s)), 58466304 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00003-of-00014.safetensors range 69: cut a slow GET (0.40 MB/s after 20.2 s (recent ranges 4 MB/s)), 8003584 of 67108864 bytes in; fetching the rest again
+weights: 140.5 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00003-of-00014.safetensors range 34: cut a slow GET (1.30 MB/s after 45.1 s (recent ranges 5 MB/s)), 58777600 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00003-of-00014.safetensors range 24: cut a slow GET (1.38 MB/s after 35.8 s (recent ranges 5 MB/s)), 59711488 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00003-of-00014.safetensors range 48: cut a slow GET (1.39 MB/s after 42.0 s (recent ranges 5 MB/s)), 58269696 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00003-of-00014.safetensors range 49: cut a slow GET (1.10 MB/s after 41.5 s (recent ranges 5 MB/s)), 45555712 of 67108864 bytes in; fetching the rest again
+weights: 146.1 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00004-of-00014.safetensors range 67: cut a slow GET (0.81 MB/s after 20.3 s (recent ranges 8 MB/s)), 16326656 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00005-of-00014.safetensors range 27: cut a slow GET (0.29 MB/s after 20.2 s (recent ranges 5 MB/s)), 5840896 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00005-of-00014.safetensors range 45: cut a slow GET (0.43 MB/s after 20.2 s (recent ranges 4 MB/s)), 8724480 of 67108864 bytes in; fetching the rest again
+weights: 149.8 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00005-of-00014.safetensors range 40: cut a slow GET (1.23 MB/s after 50.0 s (recent ranges 4 MB/s)), 61792184 of 67108864 bytes in; fetching the rest again
+weights: 153.4 / 200.5 GB, 0.12 GB/s
+weights: 157.0 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00007-of-00014.safetensors range 23: cut a slow GET (0.78 MB/s after 20.1 s (recent ranges 4 MB/s)), 15736832 of 67108864 bytes in; fetching the rest again
+weights: 160.6 / 200.5 GB, 0.12 GB/s
+weights: 165.6 / 200.5 GB, 0.12 GB/s
+weights: 169.3 / 200.5 GB, 0.12 GB/s
+weights: 172.9 / 200.5 GB, 0.12 GB/s
+weights: 176.5 / 200.5 GB, 0.12 GB/s
+weights: 180.1 / 200.5 GB, 0.12 GB/s
+weights: 185.1 / 200.5 GB, 0.12 GB/s
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00012-of-00014.safetensors range 33: cut a slow GET (0.26 MB/s after 20.1 s (recent ranges 6 MB/s)), 5251072 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00012-of-00014.safetensors range 54: cut a slow GET (0.80 MB/s after 20.0 s (recent ranges 6 MB/s)), 16130048 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00012-of-00014.safetensors range 59: cut a slow GET (0.37 MB/s after 20.1 s (recent ranges 6 MB/s)), 7348224 of 67108864 bytes in; fetching the rest again
+weights: /w/fasth3-omni-8step-v1/transformer_ref/diffusion_pytorch_model-00012-of-00014.safetensors range 66: cut a slow GET (0.31 MB/s after 20.2 s (recent ranges 5 MB/s)), 6365184 of 67108864 bytes in; fetching the rest again
+weights: 188.7 / 200.5 GB, 0.12 GB/s
+weights: 192.4 / 200.5 GB, 0.12 GB/s
+weights: 196.0 / 200.5 GB, 0.12 GB/s
+weights: 199.6 / 200.5 GB, 0.12 GB/s
+weights: 75 files (0 already complete), 200.50 GB moved of 200.50 GB in 1627.3 s (0.12 GB/s), 36 slow GETs cut
+weights 187G in 1628s
+READY
+== cmd 1 Mon Dec 14 20:48:26 UTC 2026
+== cmd 2 Mon Dec 14 20:54:57 UTC 2026
+== cmd 3 Mon Dec 14 20:57:48 UTC 2026
+== cmd 4 Mon Dec 14 21:09:44 UTC 2026
+== cmd 5 Mon Dec 14 21:18:33 UTC 2026
+== cmd 6 Mon Dec 14 21:29:38 UTC 2026
+== cmd 7 Mon Dec 14 21:35:05 UTC 2026
+== cmd 8 Mon Dec 14 21:35:40 UTC 2026
+== cmd 9 Mon Dec 14 21:39:48 UTC 2026
+

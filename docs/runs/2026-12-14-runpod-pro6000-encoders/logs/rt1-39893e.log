@@ -1,0 +1,4 @@
+vae load 0.5s
+encode 124 frames 1344x768 -> latents 37x48x84 in 49.67s
+/w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4/decoder-nvfp4.safetensors (nvfp4, 36 blocks) load 1.5s
+decoder nvfp4-36l: 124 frames 1344x768 in 5.56 s; vs input 33.71 dB; 0.22 GB more device memory in use than before the first

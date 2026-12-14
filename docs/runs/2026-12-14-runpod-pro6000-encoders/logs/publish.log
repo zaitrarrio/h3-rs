@@ -1,0 +1,38 @@
+5c72a170d2a4a1a3bc5adad2e689ae28138a9700e5b8c96c0266331e86c0acce  text_encoder/chat_template.json
+0d58b4f74ea66343d13d05eafe76f39faf9ec178985c0e80084cb93a733cf7f8  text_encoder/config.json
+599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3  text_encoder/merges.txt
+969e7d251a873d16d3f487d9a5e82f8901132cfac9344530aa4e25ba9338e9e7  text_encoder/model-00001-of-00004.safetensors
+ff092cd64c489ce4609a08ba5d9f8548591bf835cd98fa4154a7eccd0ea16dfd  text_encoder/model-00002-of-00004.safetensors
+3dab4af0342cfc9b31839458d059327c7cd1e5be1fe779ded253939cabb36a51  text_encoder/model-00003-of-00004.safetensors
+628852eb94bd2e3c297d120683f900b49051f236e2cd9d1f26476c30cedc2add  text_encoder/model-00004-of-00004.safetensors
+8693c89448b838afcdf34df8baf380ceaf2a537e7921ac611085c8087cb0e858  text_encoder/model.safetensors.index.json
+27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516  text_encoder/preprocessor_config.json
+a5d85b6dcc535e6b93115a9ef287e6132fdbf30270da6218194ba742261173c7  text_encoder/tokenizer.json
+a07e942ac874baa13758de8d1fbdb186683cc03416b5589e1b6671c6b3057c68  text_encoder/tokenizer_config.json
+7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13  text_encoder/video_preprocessor_config.json
+ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910  text_encoder/vocab.json
+704f73985089c9ed99c88f40482e7ec67f4704df862a9c319f339bd74d2db74e  vae_decoder_nvfp4/config.json
+84a92170f1cf6737f0509f8350cf642832afe3c0c0b1766bf4a0e6e820b62729  vae_decoder_nvfp4/decoder-nvfp4.safetensors
+b1cdbe8c8ab4a07978c5047d261a6a34c09a1e001cef02ce480894eded1c938a  vae_decoder_nvfp4_fast/config.json
+c0d0f1beb88f0579d2a9fb249850419dbf3baa05d86ce37d3135c8c8873b4752  vae_decoder_nvfp4_fast/decoder-nvfp4.safetensors
+exists, not written: weights/fasth3-vae-decoder-nvfp4/f01e6a23ac6066aa9eb622cf94b6259442e70ec2/vae_decoder_nvfp4/config.json
+PUT text_encoder/video_preprocessor_config.json 385 -> 200
+PUT text_encoder/preprocessor_config.json 390 -> 200
+PUT text_encoder/config.json 1930 -> 200
+PUT text_encoder/tokenizer_config.json 11003 -> 200
+PUT text_encoder/chat_template.json 5499 -> 200
+PUT text_encoder/merges.txt 1671839 -> 200
+PUT text_encoder/vocab.json 2776833 -> 200
+PUT text_encoder/model.safetensors.index.json 159196 -> 200
+PUT text_encoder/tokenizer.json 7032403 -> 200
+PUT vae_decoder_nvfp4_fast/config.json 1800 -> 200
+PUT vae_decoder_nvfp4_fast/decoder-nvfp4.safetensors 328147232 -> 200
+PUT vae_decoder_nvfp4/decoder-nvfp4.safetensors 1387637112 -> 200
+PUT text_encoder/model-00004-of-00004.safetensors 3659204564 -> 200
+PUT text_encoder/model-00003-of-00004.safetensors 4241221712 -> 200
+PUT text_encoder/model-00002-of-00004.safetensors 4270035088 -> 500
+PUT text_encoder/model-00001-of-00004.safetensors 4290567132 -> 500
+PUT root/sha-fasth3-text-encoder-nvfp4.txt 1334 -> 200
+PUT root/sha-fasth3-vae-decoder-nvfp4.txt 422 -> 200
+publish done Mon Dec 14 20:58:36 UTC 2026
+publish exit 0 219s

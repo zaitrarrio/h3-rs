@@ -1,0 +1,4 @@
+text encoder: Resident, Bf16, opened in 9.5s
+qwen3-vl opened in 9.5s on cuda NVIDIA RTX PRO 6000 Blackwell Server Edition (sm_120)
+01-a-red-fox-trots-through-fresh-snow-at.safetensors (33 tokens, 0.1s): A red fox trots through fresh snow at dawn in a quiet pine forest; snow crunches softly under its paws and a light wind moves through the branches.
+gallery: /root/g-bf16-resident/gallery.json

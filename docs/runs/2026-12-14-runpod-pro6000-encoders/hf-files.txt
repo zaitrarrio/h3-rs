@@ -1,0 +1,17 @@
+5499 /w/fasth3-text-encoder-nvfp4/text_encoder/chat_template.json
+1930 /w/fasth3-text-encoder-nvfp4/text_encoder/config.json
+1671839 /w/fasth3-text-encoder-nvfp4/text_encoder/merges.txt
+4290567132 /w/fasth3-text-encoder-nvfp4/text_encoder/model-00001-of-00004.safetensors
+4270035088 /w/fasth3-text-encoder-nvfp4/text_encoder/model-00002-of-00004.safetensors
+4241221712 /w/fasth3-text-encoder-nvfp4/text_encoder/model-00003-of-00004.safetensors
+3659204564 /w/fasth3-text-encoder-nvfp4/text_encoder/model-00004-of-00004.safetensors
+159196 /w/fasth3-text-encoder-nvfp4/text_encoder/model.safetensors.index.json
+390 /w/fasth3-text-encoder-nvfp4/text_encoder/preprocessor_config.json
+7032403 /w/fasth3-text-encoder-nvfp4/text_encoder/tokenizer.json
+11003 /w/fasth3-text-encoder-nvfp4/text_encoder/tokenizer_config.json
+385 /w/fasth3-text-encoder-nvfp4/text_encoder/video_preprocessor_config.json
+2776833 /w/fasth3-text-encoder-nvfp4/text_encoder/vocab.json
+1727 /w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4/config.json
+1387637112 /w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4/decoder-nvfp4.safetensors
+1800 /w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4_fast/config.json
+328147232 /w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4_fast/decoder-nvfp4.safetensors

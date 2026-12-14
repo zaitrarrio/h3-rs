@@ -1,0 +1,4 @@
+vae load 0.4s
+encode 124 frames 1344x768 -> latents 37x48x84 in 49.77s
+/w/fasth3-trim-8step/vae/minimax_h3_video_vae_int8_convrot.safetensors (int8-convrot, 26 blocks) load 0.8s
+decoder int8-convrot-26l: 124 frames 1344x768 in 7.98 s; vs input 34.34 dB; 0.62 GB more device memory in use than before the first

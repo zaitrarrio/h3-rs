@@ -931,6 +931,57 @@ impl Nvfp4 {
     }
 }
 
+/// ConvRot's normalized regular Hadamard of order `n = 4^k` (`n ≥ 4`):
+/// `H4^{⊗k} / √n` with `H4 = [[1,1,1,-1],[1,1,-1,1],[1,-1,1,1],[-1,1,1,1]]`
+/// (FastVideo's `minimax_h3_int8_convrot.regular_hadamard`), row-major. It is
+/// symmetric and orthogonal, so `x·Wᵀ = (x·H)·(W·H)ᵀ`; for `n = 256` every
+/// entry is `±1/16`, exact in bf16. `None` when `n` is not a power of 4.
+pub fn regular_hadamard(n: usize) -> Option<Vec<f32>> {
+    if n < 4 || !n.is_power_of_two() || n.trailing_zeros() % 2 != 0 {
+        return None;
+    }
+    const H4: [[f32; 4]; 4] = [
+        [1.0, 1.0, 1.0, -1.0],
+        [1.0, 1.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0, 1.0],
+        [-1.0, 1.0, 1.0, 1.0],
+    ];
+    let k = n.trailing_zeros() / 2;
+    let norm = 1.0 / (n as f32).sqrt();
+    let mut h = vec![0f32; n * n];
+    for (r, row) in h.chunks_exact_mut(n).enumerate() {
+        for (c, v) in row.iter_mut().enumerate() {
+            // Kronecker power: the product of H4's entries over the base-4 digits.
+            let (mut rr, mut cc, mut s) = (r, c, 1.0f32);
+            for _ in 0..k {
+                s *= H4[rr % 4][cc % 4];
+                rr /= 4;
+                cc /= 4;
+            }
+            *v = s * norm;
+        }
+    }
+    Some(h)
+}
+
+/// `x · H` per `group` columns of a `[rows, cols]` matrix (ConvRot's
+/// `rotate_activation`, f32): the CPU twin of the decoder's rotation, and how
+/// a rotated weight is turned back (`W = W_rot · H`).
+pub fn rotate_groups(x: &[f32], cols: usize, group: usize, h: &[f32]) -> Vec<f32> {
+    assert!(cols.is_multiple_of(group) && h.len() == group * group);
+    let mut out = vec![0f32; x.len()];
+    for (o, xs) in out.chunks_exact_mut(group).zip(x.chunks_exact(group)) {
+        for (j, v) in o.iter_mut().enumerate() {
+            *v = xs
+                .iter()
+                .enumerate()
+                .map(|(i, &a)| a * h[i * group + j])
+                .sum();
+        }
+    }
+    out
+}
+
 /// Scale bytes of a `[rows, k]` NVFP4 operand in cuBLASLt's `VEC16_UE4M3`
 /// layout: rows padded to 128, 16-column groups to 4.
 pub fn nvfp4_scale_len(rows: usize, k: usize) -> usize {

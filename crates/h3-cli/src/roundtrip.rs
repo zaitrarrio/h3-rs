@@ -1,12 +1,21 @@
 //! `h3 vae-roundtrip`: encode a video with the H3 VAE, then decode the same
-//! latents with the released decoder and the fast (Sol-H3) one, timing each
-//! and reporting PSNR against the input and between the two decoders.
+//! latents with the released decoder and any of: other dense VAEs' decoders
+//! (`--vae-dir`, e.g. LynnReal), released replacement decoders
+//! (`--release-decoder`: INT8 ConvRot, NVFP4), the fast (Sol-H3) one and
+//! TAEH3, timing each and reporting PSNR against the input and against the
+//! released decoder. Each decoder prints one `decoder NAME …` line.
 
 use crate::media;
 use anyhow::{Result, bail};
-use h3_core::{Backend, config::VideoVaeConfig, quant::WeightQuant, weights::SafetensorsDir};
+use h3_core::{
+    Backend,
+    config::{TaeH3Config, VideoVaeConfig},
+    quant::WeightQuant,
+    weights::SafetensorsDir,
+};
 use h3_model::{
     fast_vae::FastDecoder,
+    taeh3::TaeH3,
     vae::{Posterior, Tiling, VideoVae, Volume},
 };
 use std::path::{Path, PathBuf};
@@ -22,6 +31,57 @@ pub struct Args {
     pub skip_base: bool,
     pub repeat: usize,
     pub out_dir: Option<PathBuf>,
+    /// Other dense VAEs (a `vae/` directory with its `config.json`).
+    pub vae_dirs: Vec<PathBuf>,
+    /// Released replacement decoder files (or directories holding one).
+    pub release_decoders: Vec<PathBuf>,
+    pub tae: Option<PathBuf>,
+}
+
+/// A file-system-safe name from a path's last two components.
+fn label(p: &Path) -> String {
+    let parts: Vec<String> = p
+        .components()
+        .rev()
+        .take(2)
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    parts
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("-")
+        .replace(".safetensors", "")
+}
+
+/// TAEH3 over normalised latents, 5 latent frames a chunk (the pipeline's
+/// preview decode), as a `[3, T, H, W]` volume in `[0, 1]`.
+fn tae_decode<B: Backend>(be: &B, tae: &TaeH3<B>, zn: &Volume) -> Volume {
+    let mut st = tae.state();
+    let plane = zn.h * zn.w;
+    let mut chunks = Vec::new();
+    let mut f0 = 0;
+    while f0 < zn.t {
+        let n = 5.min(zn.t - f0);
+        let mut z = Vec::with_capacity(n * zn.c * plane);
+        for f in f0..f0 + n {
+            for ch in 0..zn.c {
+                z.extend_from_slice(&zn.data[(ch * zn.t + f) * plane..][..plane]);
+            }
+        }
+        let fr = tae.decode_chunk(be, &mut st, &z, n, zn.h, zn.w);
+        let px = fr.width * fr.height;
+        let mut v = Volume::zeros(3, fr.frames, fr.height, fr.width);
+        for f in 0..fr.frames {
+            for ch in 0..3 {
+                v.data[(ch * fr.frames + f) * px..][..px]
+                    .copy_from_slice(&fr.data[(f * 3 + ch) * px..][..px]);
+            }
+        }
+        chunks.push(v);
+        f0 += n;
+    }
+    Volume::cat_t(&chunks)
 }
 
 /// PSNR (dB) over `[0, 1]` values of the frames both clips have.
@@ -132,29 +192,110 @@ pub fn run<B: Backend>(be: &B, a: &Args) -> Result<()> {
         eprintln!("base vs input: {:.2} dB", psnr(&v, &px));
         Some(v)
     };
-    if let Some(p) = &a.fast_vae {
+    let report = |name: &str, v: &Volume, secs: &[f64], mem: Option<usize>| -> Result<()> {
+        let pin = psnr(v, &px);
+        let pb = base.as_ref().map(|b| psnr(v, b));
+        println!(
+            "decoder {name}: {} frames {}x{} in {} s; vs input {pin:.2} dB{}{}",
+            v.t,
+            v.w,
+            v.h,
+            secs.iter()
+                .map(|s| format!("{s:.2}"))
+                .collect::<Vec<_>>()
+                .join(" / "),
+            pb.map_or(String::new(), |p| format!("; vs released {p:.2} dB")),
+            mem.map_or(String::new(), |m| format!(
+                "; {:.2} GB more device memory in use than before the first",
+                m as f64 / (1u64 << 30) as f64
+            )),
+        );
+        if let Some(d) = &a.out_dir {
+            write(d, name, v)?;
+        }
+        Ok(())
+    };
+    let free0 = be.memory_free();
+    let mem = |be: &B| {
+        free0
+            .zip(be.memory_free())
+            .map(|(a, b)| a.saturating_sub(b))
+    };
+    if let Some(b) = &base {
+        report("released", b, &[], None)?;
+    }
+    let repeat = |f: &mut dyn FnMut() -> Result<Volume>| -> Result<(Volume, Vec<f64>)> {
+        let mut secs = Vec::new();
+        let mut out = None;
+        for _ in 0..a.repeat.max(1) {
+            let t0 = Instant::now();
+            out = Some(f()?);
+            secs.push(t0.elapsed().as_secs_f64());
+        }
+        Ok((out.unwrap(), secs))
+    };
+    let dense_src = SafetensorsDir::open(&a.model_dir.join("vae"))?;
+    vae.decoder = None;
+    for d in &a.vae_dirs {
+        let cfg = match std::fs::read(d.join("config.json")) {
+            Ok(b) => VideoVaeConfig::from_json(&serde_json::from_slice(&b)?)?,
+            Err(_) => VideoVaeConfig::h3(),
+        };
+        let t0 = Instant::now();
+        let other = VideoVae::load_with(
+            be,
+            cfg,
+            &SafetensorsDir::open(d)?,
+            false,
+            true,
+            a.decoder_weights,
+        )?;
+        eprintln!("{} load {:.1}s", d.display(), t0.elapsed().as_secs_f64());
+        let (v, secs) = repeat(&mut || Ok(decode_all(&other, be, &z, a.tiling)?.0))?;
+        profile(be, &d.display().to_string());
+        let name = format!("dense-{}-{}l", label(d), other.cfg.decoder_layers);
+        report(&name, &v, &secs, mem(be))?;
+    }
+    for p in &a.release_decoders {
+        let file = crate::release_decoder_file(p)?;
+        let t0 = Instant::now();
+        // The INT8 overlay's own dense VAE (the folder it ships in) gives
+        // `post_quant_conv` when it has one; else the model's.
+        let beside = file
+            .parent()
+            .and_then(|d| SafetensorsDir::open(d).ok())
+            .filter(|d| d.names().any(|n| n.starts_with("post_quant_conv")));
+        let dense: &SafetensorsDir = beside.as_ref().unwrap_or(&dense_src);
+        vae.load_release_decoder(be, &SafetensorsDir::open(&file)?, dense)?;
+        let kind = vae.decoder.as_ref().map_or("?", |d| d.kind);
+        eprintln!(
+            "{} ({kind}, {} blocks) load {:.1}s",
+            file.display(),
+            vae.cfg.decoder_layers,
+            t0.elapsed().as_secs_f64()
+        );
+        let (v, secs) = repeat(&mut || Ok(decode_all(&vae, be, &z, a.tiling)?.0))?;
+        profile(be, kind);
+        let name = format!("{kind}-{}l", vae.cfg.decoder_layers);
+        report(&name, &v, &secs, mem(be))?;
         vae.decoder = None;
+    }
+    if let Some(p) = &a.fast_vae {
         let t0 = Instant::now();
         vae.fast = Some(FastDecoder::open(be, p, a.decoder_weights)?);
         eprintln!("fast vae load {:.1}s", t0.elapsed().as_secs_f64());
-        let mut out = None;
-        for r in 0..a.repeat.max(1) {
-            let (v, s) = decode_all(&vae, be, &z, None)?;
-            eprintln!("fast decode {r}: {} frames in {s:.2}s", v.t);
-            out = Some(v);
-        }
-        let v = out.unwrap();
+        let (v, secs) = repeat(&mut || Ok(decode_all(&vae, be, &z, None)?.0))?;
         profile(be, "fast decoder");
-        eprintln!("fast vs input: {:.2} dB", psnr(&v, &px));
-        if let Some(b) = &base {
-            eprintln!("fast vs base: {:.2} dB", psnr(&v, b));
-        }
-        if let Some(d) = &a.out_dir {
-            write(d, "fast", &v)?;
-        }
+        report("fast", &v, &secs, mem(be))?;
+        vae.fast = None;
     }
-    if let (Some(d), Some(b)) = (&a.out_dir, &base) {
-        write(d, "base", b)?;
+    if let Some(p) = &a.tae {
+        let tae = TaeH3::load(be, TaeH3Config::taeh3(), &SafetensorsDir::open(p)?)?;
+        let mut zn = z.clone();
+        vae.normalize_latents(&mut zn);
+        let (v, secs) = repeat(&mut || Ok(tae_decode(be, &tae, &zn)))?;
+        profile(be, "taeh3");
+        report("taeh3", &v, &secs, mem(be))?;
     }
     Ok(())
 }

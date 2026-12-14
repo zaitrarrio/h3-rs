@@ -1,0 +1,3 @@
+   Compiling h3-cli v0.1.0 (/root/h3/crates/h3-cli)
+    Finished `release` profile [optimized] target(s) in 49.25s
+h3 build exit 0 49 s

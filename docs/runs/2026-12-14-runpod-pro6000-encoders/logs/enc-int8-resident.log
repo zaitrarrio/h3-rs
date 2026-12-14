@@ -1,0 +1,4 @@
+text encoder: Resident, Int8 from /w/h3-base/text_encoder_int8, opened in 5.2s
+qwen3-vl opened in 5.2s on cuda NVIDIA RTX PRO 6000 Blackwell Server Edition (sm_120)
+01-a-red-fox-trots-through-fresh-snow-at.safetensors (33 tokens, 0.2s): A red fox trots through fresh snow at dawn in a quiet pine forest; snow crunches softly under its paws and a light wind moves through the branches.
+gallery: /root/g-int8-resident/gallery.json
