@@ -1,0 +1,34 @@
+adapter: /w/h3-rs/plug4/generator_lora.safetensors
+cuda NVIDIA GeForce RTX 4090 (sm_89)
+load 215.5s
+prompt: 33 rows in 0.0s
+step 1/4 6.65s
+step 2/4 6.45s
+step 3/4 6.48s
+step 4/4 6.48s
+run 0: total 162.18s  prepare 0.13s  adaln 129.00s  denoise 26.05s (["6.65", "6.45", "6.48", "6.48"])  decode 6.75s  audio 0.17s
+wrote /root/res/d480-int4-stream-e4.y4m (124 frames 832x480) and /root/res/d480-int4-stream-e4.wav
+mux: ffmpeg -i /root/res/d480-int4-stream-e4.y4m -i /root/res/d480-int4-stream-e4.wav -c:v libx264 -pix_fmt yuv420p -c:a aac /root/res/d480-int4-stream-e4.mp4
+	Command being timed: "/w/h3-bin generate --backend cuda --out /root/res/d480-int4-stream-e4.y4m --variant h3-plug4 --model-dir /w/h3-base --variant-dir /w/h3-rs/plug4 --tier 480p --seed 7 --embeds /root/e/int4-resident/01-a-red-fox-trots-through-fresh-snow-at.safetensors --weights int4 --stream-blocks --ffn-chunk 4096"
+	User time (seconds): 225.31
+	System time (seconds): 266.42
+	Percent of CPU this job got: 120%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 6:48.83
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 84188552
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 1
+	Minor (reclaiming a frame) page faults: 102536042
+	Voluntary context switches: 13055
+	Involuntary context switches: 18692
+	Swaps: 0
+	File system inputs: 664
+	File system outputs: 291520
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

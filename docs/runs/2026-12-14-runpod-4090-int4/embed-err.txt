@@ -1,0 +1,10 @@
+bf16-host        vs bf16-stream: rel L2 per prompt 0.000e+00 0.000e+00 0.000e+00 0.000e+00  mean 0.000e+00
+int4-host        vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int4-notree      vs bf16-stream: rel L2 per prompt 3.184e-02  mean 3.184e-02
+int4-resident    vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int4-stream      vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int4b-host       vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int4b-resident   vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int4b-stream     vs bf16-stream: rel L2 per prompt 3.184e-02 2.940e-02 3.269e-02 3.092e-02  mean 3.121e-02
+int8-host        vs bf16-stream: rel L2 per prompt 5.039e-03 2.780e-03 2.831e-03 3.214e-03  mean 3.466e-03
+int8-stream      vs bf16-stream: rel L2 per prompt 5.039e-03 2.780e-03 2.831e-03 3.214e-03  mean 3.466e-03

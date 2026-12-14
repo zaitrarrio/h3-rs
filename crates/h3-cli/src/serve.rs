@@ -1910,6 +1910,7 @@ mod tests {
                 prompt_cache: None,
                 encoder_int8: None,
                 encoder_nvfp4: None,
+                encoder_int4: None,
             },
             tables_cache: None,
             tables_cached: false,

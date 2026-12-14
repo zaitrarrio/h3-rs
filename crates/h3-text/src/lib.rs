@@ -18,7 +18,10 @@ use present::{Presentation, RefTokens, Tokenizer};
 use std::path::Path;
 use vision::VisionInput;
 
-pub use qwen3vl::{EncoderWeights, Placement, Qwen3Vl, language_bytes, write_int8_tree};
+pub use qwen3vl::{
+    ENCODER_Q4_GROUP, EncoderWeights, Placement, Qwen3Vl, language_bytes, write_int8_tree,
+    write_tree,
+};
 
 /// A reference as the presentation needs it: pixels already prepared.
 pub enum PresentedRef {
@@ -47,10 +50,10 @@ impl<B: Backend> Conditioner<B> {
         cfg: Qwen3VlConfig,
         placement: Placement,
         weights: EncoderWeights,
-        int8_tree: Option<&Path>,
+        quant_tree: Option<&Path>,
         vision: bool,
     ) -> Result<Self> {
-        let tree = match int8_tree {
+        let tree = match quant_tree {
             Some(d) => Some(SafetensorsDir::open(d)?),
             None => None,
         };

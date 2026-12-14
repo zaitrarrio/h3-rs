@@ -1,0 +1,74 @@
+layer 0: 0.50 GB (3.7s)
+layer 1: 0.50 GB (7.5s)
+layer 2: 0.50 GB (11.3s)
+layer 3: 0.50 GB (14.9s)
+layer 4: 0.50 GB (18.6s)
+layer 5: 0.50 GB (22.5s)
+layer 6: 0.50 GB (26.3s)
+layer 7: 0.50 GB (30.1s)
+layer 8: 0.50 GB (34.0s)
+layer 9: 0.50 GB (37.9s)
+layer 10: 0.50 GB (41.7s)
+layer 11: 0.50 GB (45.6s)
+layer 12: 0.50 GB (49.6s)
+layer 13: 0.50 GB (53.4s)
+layer 14: 0.50 GB (57.1s)
+layer 15: 0.50 GB (60.9s)
+layer 16: 0.50 GB (64.5s)
+layer 17: 0.50 GB (68.3s)
+layer 18: 0.50 GB (71.9s)
+layer 19: 0.50 GB (75.6s)
+layer 20: 0.50 GB (79.4s)
+layer 21: 0.50 GB (83.4s)
+layer 22: 0.50 GB (87.2s)
+layer 23: 0.50 GB (91.1s)
+layer 24: 0.50 GB (95.0s)
+layer 25: 0.50 GB (98.7s)
+layer 26: 0.50 GB (102.5s)
+layer 27: 0.50 GB (106.3s)
+layer 28: 0.50 GB (110.2s)
+layer 29: 0.50 GB (114.0s)
+layer 30: 0.50 GB (118.0s)
+layer 31: 0.50 GB (121.8s)
+layer 32: 0.50 GB (125.7s)
+layer 33: 0.50 GB (129.6s)
+layer 34: 0.50 GB (133.5s)
+layer 35: 0.50 GB (137.3s)
+layer 36: 0.50 GB (141.2s)
+layer 37: 0.50 GB (145.1s)
+layer 38: 0.50 GB (148.9s)
+layer 39: 0.50 GB (152.9s)
+layer 40: 0.50 GB (156.7s)
+layer 41: 0.50 GB (160.5s)
+layer 42: 0.50 GB (164.4s)
+layer 43: 0.50 GB (168.3s)
+layer 44: 0.50 GB (172.2s)
+layer 45: 0.50 GB (176.2s)
+layer 46: 0.50 GB (180.1s)
+layer 47: 0.50 GB (184.0s)
+layer 48: 0.50 GB (188.0s)
+layer 49: 0.50 GB (192.0s)
+wrote /w/h3-base/text_encoder_int8 (25.1 GB) in 192.1s
+	Command being timed: "/w/h3-bin quantize-encoder --model-dir /w/h3-base --encoder-weights int8"
+	User time (seconds): 111.05
+	System time (seconds): 293.80
+	Percent of CPU this job got: 210%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:12.13
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1638788
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 52
+	Minor (reclaiming a frame) page faults: 47814967
+	Voluntary context switches: 37006
+	Involuntary context switches: 18562
+	Swaps: 0
+	File system inputs: 95234888
+	File system outputs: 49104480
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
