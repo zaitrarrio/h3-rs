@@ -241,6 +241,11 @@ fn tree_weight(
 ) -> Result<Option<HostWeight>> {
     use h3_core::quant::Stored;
     let Some(t) = tree else { return Ok(None) };
+    if w == EncoderWeights::Int4
+        && let Some(q) = tree_q4_packed(t, key, rows, cols)?
+    {
+        return Ok(Some(HostWeight::Q4Packed(q)));
+    }
     match (t.stored(key)?, w) {
         (Some(Stored::Q8(q)), EncoderWeights::Int8) if q.rows == rows && q.cols == cols => {
             Ok(Some(HostWeight::Q8(q)))
@@ -255,6 +260,51 @@ fn tree_weight(
         ))),
         (None, _) => Ok(None),
     }
+}
+
+/// An int4 tree linear read straight into its device form: the packed codes
+/// by parallel `pread` and the f16 scales / zeros interleaved. Going through
+/// `Stored::Q4` (one code per byte) and packing again cost ~80 s for the 50
+/// layers on a 64-core host and doubled the host peak.
+fn tree_q4_packed(
+    t: &SafetensorsDir,
+    key: &str,
+    rows: usize,
+    cols: usize,
+) -> Result<Option<h3_core::quant::Q4Packed>> {
+    let name = format!("{key}.weight.q4");
+    if !t.contains_raw(&name) {
+        return Ok(None);
+    }
+    let bad = |m: String| Error::Weights(format!("int4 encoder tree: `{key}`: {m}"));
+    let (dt, shape, _) = t.raw(&name)?;
+    if dt != safetensors::Dtype::U8 || shape != [rows, cols / 2] || cols % 2 != 0 {
+        return Err(bad(format!(
+            "q4 is {dt:?} {shape:?}, expected [{rows}, {}]",
+            cols / 2
+        )));
+    }
+    let sname = format!("{key}.weight.scale");
+    let (_, sshape, _) = t.raw(&sname)?;
+    if sshape.len() != 2 || sshape[0] != rows || sshape[1] == 0 || cols % sshape[1] != 0 {
+        return Err(bad(format!("scale {sshape:?} for [{rows}, {cols}]")));
+    }
+    let scales = t.get(&sname, &sshape)?;
+    let zeros = t.get(&format!("{key}.weight.zero"), &sshape)?;
+    let n = rows * cols;
+    let mut packed = vec![0u8; n.div_ceil(2).div_ceil(4) * 4];
+    t.read_into(&name, &mut packed[..n.div_ceil(2)])?;
+    Ok(Some(h3_core::quant::Q4Packed {
+        packed,
+        sz: scales
+            .iter()
+            .zip(&zeros)
+            .flat_map(|(&s, &z)| [s, z])
+            .collect(),
+        rows,
+        cols,
+        group: cols / sshape[1],
+    }))
 }
 
 /// One language linear on the host; an NVFP4 checkpoint linear stays NVFP4.
