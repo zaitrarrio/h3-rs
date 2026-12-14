@@ -1,0 +1,168 @@
+plan 59 files
+lrwxrwxrwx 1 root root       15 Dec 14 19:55 h3-base -> /root/w/h3-base
+lrwxrwxrwx 1 root root       17 Dec 14 19:55 h3-ref2va -> /root/w/h3-ref2va
+READY
+== cmd 1 Mon Dec 14 19:55:39 UTC 2026
+== cmd 2 Mon Dec 14 19:56:48 UTC 2026
+overlay         750G  197G  554G  27% /
+== inputs
+3 Dec 14 19:52 /w/fasth3-v1-bf16 -> /workspace/weights/fasth3-v1-bf16
+5 Dec 14 19:55 /w/h3-ref2va/Minimax-h3-Turbo -> /workspace/weights/h3-ref2va/Minimax-h3-Turbo
+1 Dec 14 19:52 /w/pika-h3-flex -> /workspace/weights/pika-h3-flex
+
+
+
+ec 14 19:55 .
+ec 14 19:55 ..
+ec 14 19:55 .complete -> /workspace/weights/h3-ref2va/.complete
+ec 14 19:55 .fv-manifest.json -> /workspace/weights/h3-ref2va/.fv-manifest.json
+ec 14 19:55 .fv-revision -> /workspace/weights/h3-ref2va/.fv-revision
+ec 14 19:55 .fv-sha256.txt -> /workspace/weights/h3-ref2va/.fv-sha256.txt
+ec 14 19:55 LICENSE -> /workspace/weights/h3-ref2va/LICENSE
+ec 14 19:55 Minimax-h3-Turbo -> /workspace/weights/h3-ref2va/Minimax-h3-Turbo
+ec 14 19:55 README.md -> /workspace/weights/h3-ref2va/README.md
+ec 14 19:55 SOURCE.json -> /workspace/weights/h3-ref2va/SOURCE.json
+ec 14 19:55 model_index.json -> /workspace/weights/h3-ref2va/model_index.json
+ec 14 19:55 processor -> /workspace/weights/h3-ref2va/processor
+ec 14 19:55 sha256.txt -> /workspace/weights/h3-ref2va/sha256.txt
+ec 14 19:55 transformer_ref
+
+
+
+00272 Dec  5 17:05 .
+00131 Dec 11 06:18 ..
+77808 Dec  5 17:04 minimax_h3_fl2v_turbo_4step_v1.0_768p_bf16.safetensors
+91302 Dec  5 17:05 minimax_h3_fl2v_turbo_8step_v1.2_768p_bf16.safetensors
+
+fg/:
+
+0257 Dec  5 16:59 .
+0600 Dec  5 16:59 ..
+  30 Dec  5 16:59 .complete
+5640 Dec  5 16:59 .fv-manifest.json
+  40 Dec  5 16:59 .fv-revision
+2965 Dec  5 16:59 ELM_TRANSFER.json
+7604 Dec  5 16:59 LICENSE
+1208 Dec  5 16:59 NOTICE
+1017 Dec  5 16:59 README.md
+ 858 Dec  5 16:59 SHA256SUMS.txt
+3661 Dec  5 16:59 adapter_config.json
+8872 Dec  5 16:59 adapter_model.safetensors
+1206 Dec  5 16:59 evaluation_summary.json
+1648 Dec  5 16:59 release_manifest.json
+0110 Dec  5 16:59 sglang
+ 924 Dec  5 16:59 sha256.txt
+2244 Dec  5 16:59 training_config.json
+
+
+
+0257 Nov 12 01:29 .
+0516 Dec  3 11:08 ..
+4120 Nov 12 01:29 adapter.safetensors
+1034 Nov 12 01:29 manifest.json
+-- fasth3-trim-8step-nvfp4
+3001110 
+2608 model_index.json
+383 fastvideo_inference.json
+3001110 transformer
+10014499972 transformer/nvfp4_weights.safetensors
+1909207424 transformer/diffusion_pytorch_model-00001-of-00001.safetensors
+29366 transformer/diffusion_pytorch_model.safetensors.index.json
+953 transformer/config.json
+-- fasth3-trim-8step-nvfp4.broken-2026-12-03
+3001107 
+3 .fv-source
+41 .fv-revision
+17 .complete
+3001107 diffusion_models
+11894623166 diffusion_models/fastvideo_fasth3_trim_8step_nvfp4.safetensors
+2247 README.md
+r2
+-- fasth3-trim-8step-nvfp4-comfy
+3001107 
+264 .fv-source
+3001107 diffusion_models
+11894623166 diffusion_models/fastvideo_fasth3_trim_8step_nvfp4.safetensors
+copied from fasth3-trim-8step-nvfp4.broken-2026-12-03/diffusion_models/fastvideo_fasth3_trim_8step_nvfp4.safetensors
+sha256 748b2bcc9c4b7bf7b23406987b42d4ac40362070c164cf11092482be6a863455
+R2 tree fasth3-trim-8step-nvfp4 @ f66c13dc17391dd4da99242a407918b92bf7d5fc
+-- fasth3-v1-bf16
+3006528 
+859 fastvideo_inference.json
+3006528 transformer
+70079 transformer/diffusion_pytorch_model.safetensors.index.json
+2138941296 transformer/diffusion_pytorch_model-00014-of-00014.safetensors
+5318721208 transformer/diffusion_pytorch_model-00013-of-00014.safetensors
+5318721256 transformer/diffusion_pytorch_model-00012-of-00014.safetensors
+5164580688 transformer/diffusion_pytorch_model-00011-of-00014.safetensors
+5318505984 transformer/diffusion_pytorch_model-00010-of-00014.safetensors
+4875566056 transformer/diffusion_pytorch_model-00009-of-00014.safetensors
+== old tables
+960136844 h3-rs/tables/base.tables h3.format=adaln/1 h3.hidden=5376 h3.variant=h3 timesteps=99 dtype=F16
+494618052 h3-rs/tables/base25.tables h3.format=adaln/1 h3.hidden=5376 h3.variant=h3 timesteps=51 dtype=F16
+164875540 h3-rs/tables/omni.tables h3.format=adaln/1 h3.hidden=5376 h3.variant=fasth3-omni timesteps=17 dtype=F16
+126082292 h3-rs/tables/pika.tables h3.format=adaln/1 h3.hidden=5376 h3.variant=pika-flex timesteps=13 dtype=F16
+96987336 h3-rs/tables/v1-vsa.tables h3.format=adaln/1 h3.hidden=5376 h3.variant=fasth3-v1 timesteps=10 dtype=F16
+96987336 h3-rs/tables/v1.tables h3.format=adaln/1 h3.hidden=5376 h3.variant=fasth3-v1 timesteps=10 dtype=F16
+174573856 h3-rs/tables/v2.tables h3.format=adaln/1 h3.hidden=5376 h3.variant=fasth3-v2 timesteps=18 dtype=F16
+87288980 h3-rs/plug4/plug4-ref.tables h3.format=adaln/1 h3.hidden=5376 h3.variant=h3-plug4 timesteps=9 dtype=F16
+87288980 h3-rs/plug4/plug4.tables h3.format=adaln/1 h3.hidden=5376 h3.variant=h3-plug4 timesteps=9 dtype=F16
+== catalog volume paths (longlive-studio)
+      1 BAD weights/h3-rs/tables/fasth3-omni.adaln.safetensors have=missing want=164875580
+      1 BAD weights/h3-rs/tables/longlive-h3.adaln.safetensors have=missing want=116384008
+     78 ok
+turbo ref dirs: /w/h3-ref2va/Minimax-h3-Turbo /w/h3-ref2va/Minimax-h3-Turbo
+== tables on the base DiT (19:56:51)
+tab h3 exit 0 198000 ms: 99 timesteps […] → /root/tables/h3.adaln.safetensors (960.1 MB) in 183.5s
+ok /root/tables/h3.adaln.safetensors: h3 T2va transformer, 99 timesteps (99 rows held), 50 blocks, 960.1 MB
+tab h3-ref exit 0 192148 ms: 99 timesteps […] → /root/tables/h3-ref.adaln.safetensors (960.1 MB) in 178.1s
+ok /root/tables/h3-ref.adaln.safetensors: h3 Ref2va transformer_ref, 99 timesteps (99 rows held), 50 blocks, 960.1 MB
+tab h3-25step exit 0 173894 ms: 51 timesteps […] → /root/tables/h3-25step.adaln.safetensors (494.6 MB) in 160.3s
+ok /root/tables/h3-25step.adaln.safetensors: h3 T2va transformer, 51 timesteps (51 rows held), 50 blocks, 494.6 MB
+tab h3-plug4 exit 0 197389 ms: 9 timesteps […] → /root/tables/h3-plug4.adaln.safetensors (87.3 MB) in 183.1s
+ok /root/tables/h3-plug4.adaln.safetensors: h3-plug4 T2va transformer, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+tab h3-plug4-ref exit 0 174819 ms: 9 timesteps […] → /root/tables/h3-plug4-ref.adaln.safetensors (87.3 MB) in 160.5s
+ok /root/tables/h3-plug4-ref.adaln.safetensors: h3-plug4 Ref2va transformer_ref, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+tab h3-turbo4 exit 0 192937 ms: 9 timesteps […] → /root/tables/h3-turbo4.adaln.safetensors (87.3 MB) in 178.8s
+ok /root/tables/h3-turbo4.adaln.safetensors: h3-turbo4 T2va transformer, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+tab h3-turbo8 exit 0 188894 ms: 17 timesteps […] → /root/tables/h3-turbo8.adaln.safetensors (164.9 MB) in 174.8s
+ok /root/tables/h3-turbo8.adaln.safetensors: h3-turbo8 T2va transformer, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+tab h3-turbo4-ref exit 0 197963 ms: 9 timesteps […] → /root/tables/h3-turbo4-ref.adaln.safetensors (87.3 MB) in 183.6s
+ok /root/tables/h3-turbo4-ref.adaln.safetensors: h3-turbo4-ref Ref2va transformer_ref, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+tab h3-turbo8-ref exit 0 181525 ms: 17 timesteps […] → /root/tables/h3-turbo8-ref.adaln.safetensors (164.9 MB) in 167.4s
+ok /root/tables/h3-turbo8-ref.adaln.safetensors: h3-turbo8-ref Ref2va transformer_ref, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+tab h3-cfg exit 0 200925 ms: 99 timesteps […] → /root/tables/h3-cfg.adaln.safetensors (960.1 MB) in 186.9s
+ok /root/tables/h3-cfg.adaln.safetensors: h3-cfg T2va transformer, 99 timesteps (99 rows held), 50 blocks, 960.1 MB
+tab fasth3-v1 exit 0 200595 ms: 10 timesteps […] → /root/tables/fasth3-v1.adaln.safetensors (97.0 MB) in 186.1s
+ok /root/tables/fasth3-v1.adaln.safetensors: fasth3-v1 T2va transformer, 10 timesteps (10 rows held), 50 blocks, 97.0 MB
+tab pika-flex exit 0 196903 ms: 13 timesteps […] → /root/tables/pika-flex.adaln.safetensors (126.1 MB) in 182.7s
+ok /root/tables/pika-flex.adaln.safetensors: pika-flex Fl2va transformer, 13 timesteps (13 rows held), 50 blocks, 126.1 MB
+tab pika-flex-ref exit 0 202729 ms: 13 timesteps […] → /root/tables/pika-flex-ref.adaln.safetensors (126.1 MB) in 188.7s
+ok /root/tables/pika-flex-ref.adaln.safetensors: pika-flex Ref2va transformer_ref, 13 timesteps (13 rows held), 50 blocks, 126.1 MB
+tab pika-plug4 exit 0 228478 ms: 9 timesteps […] → /root/tables/pika-plug4.adaln.safetensors (87.3 MB) in 214.2s
+ok /root/tables/pika-plug4.adaln.safetensors: pika-plug4 Fl2va transformer, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+tab pika-plug4-ref exit 0 217186 ms: 9 timesteps […] → /root/tables/pika-plug4-ref.adaln.safetensors (87.3 MB) in 202.8s
+ok /root/tables/pika-plug4-ref.adaln.safetensors: pika-plug4 Ref2va transformer_ref, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+total 4470404
+drwx------ 2 root root      4096 Dec 14 20:45 .
+drwx------ 1 root root      4096 Dec 14 19:56 ..
+-rw------- 1 root root  96987368 Dec 14 20:31 fasth3-v1.adaln.safetensors
+-rw------- 1 root root 494618084 Dec 14 20:06 h3-25step.adaln.safetensors
+-rw------- 1 root root 960136884 Dec 14 20:28 h3-cfg.adaln.safetensors
+-rw------- 1 root root  87289012 Dec 14 20:12 h3-plug4-ref.adaln.safetensors
+-rw------- 1 root root  87289012 Dec 14 20:09 h3-plug4.adaln.safetensors
+-rw------- 1 root root 960136884 Dec 14 20:03 h3-ref.adaln.safetensors
+-rw------- 1 root root  87289020 Dec 14 20:22 h3-turbo4-ref.adaln.safetensors
+-rw------- 1 root root  87289012 Dec 14 20:15 h3-turbo4.adaln.safetensors
+-rw------- 1 root root 164875580 Dec 14 20:25 h3-turbo8-ref.adaln.safetensors
+-rw------- 1 root root 164875572 Dec 14 20:18 h3-turbo8.adaln.safetensors
+-rw------- 1 root root 960136876 Dec 14 20:00 h3.adaln.safetensors
+-rw------- 1 root root 126082324 Dec 14 20:38 pika-flex-ref.adaln.safetensors
+-rw------- 1 root root 126082324 Dec 14 20:35 pika-flex.adaln.safetensors
+-rw------- 1 root root  87289012 Dec 14 20:45 pika-plug4-ref.adaln.safetensors
+-rw------- 1 root root  87289012 Dec 14 20:42 pika-plug4.adaln.safetensors
+weights: 59 files (0 already complete), 171.88 GB moved of 171.88 GB in 453.7 s (0.38 GB/s), 542 slow GETs cut
+fetch exit 0 454s
+overlay         750G  362G  389G  49% /
+exit 0
+

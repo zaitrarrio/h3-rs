@@ -1,0 +1,140 @@
+numpy ok
+weights: 59 files (0 already complete), 171.88 GB moved of 171.88 GB in 453.7 s (0.38 GB/s), 542 slow GETs cut
+fetch exit 0 454s
+48G	/root/new/fasth3-omni-fp8
+37G	/root/new/fasth3-omni-nvfp4-qad
+41G	/root/new/fasth3-qad-v2
+24G	/root/new/fasth3-trim-8step-fp8
+12G	/root/new/fasth3-trim-8step-nvfp4
+overlay         750G  362G  389G  49% /
+== tables on the fetched trees (20:46:43)
+tab fasth3-trim-fp8 exit 0 112413 ms: 18 timesteps […] → /root/tables/fasth3-trim-fp8.adaln.safetensors (146.7 MB) in 98.7s
+ok /root/tables/fasth3-trim-fp8.adaln.safetensors: fasth3-trim-fp8 T2va transformer, 18 timesteps (18 rows held), 42 blocks, 146.7 MB
+tab fasth3-qad-v2 exit 0 80686 ms: 18 timesteps […] → /root/tables/fasth3-qad-v2.adaln.safetensors (174.6 MB) in 67.2s
+ok /root/tables/fasth3-qad-v2.adaln.safetensors: fasth3-qad-v2 T2va transformer, 18 timesteps (18 rows held), 50 blocks, 174.6 MB
+tab fasth3-omni-fp8 exit 0 160272 ms: 17 timesteps […] → /root/tables/fasth3-omni-fp8.adaln.safetensors (164.9 MB) in 146.5s
+ok /root/tables/fasth3-omni-fp8.adaln.safetensors: fasth3-omni-fp8 Ref2va transformer_ref, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+tab fasth3-omni-nvfp4 exit 0 79467 ms: 17 timesteps […] → /root/tables/fasth3-omni-nvfp4.adaln.safetensors (164.9 MB) in 66.1s
+ok /root/tables/fasth3-omni-nvfp4.adaln.safetensors: fasth3-omni-nvfp4 Ref2va transformer_ref, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+tab fasth3-trim exit 0 31280 ms: 18 timesteps […] → /root/tables/fasth3-trim.adaln.safetensors (146.7 MB) in 18.6s
+ok /root/tables/fasth3-trim.adaln.safetensors: fasth3-trim T2va fastvideo_fasth3_trim_8step_nvfp4.safetensors, 18 timesteps (18 rows held), 42 blocks, 146.7 MB
+tab fasth3-trim-bf16 exit 0 230016 ms: 18 timesteps […] → /root/tables/fasth3-trim-bf16.adaln.safetensors (146.7 MB) in 216.2s
+ok /root/tables/fasth3-trim-bf16.adaln.safetensors: fasth3-trim-bf16 T2va transformer, 18 timesteps (18 rows held), 42 blocks, 146.7 MB
+== tables on staged volume trees
+staged h3-8step [transformer]: 70099653385 bytes in 24 s (2920 MB/s), 0 files wrong
+tab fasth3-v2 exit 0 193067 ms: 18 timesteps […] → /root/tables/fasth3-v2.adaln.safetensors (174.6 MB) in 178.3s
+ok /root/tables/fasth3-v2.adaln.safetensors: fasth3-v2 T2va transformer, 18 timesteps (18 rows held), 50 blocks, 174.6 MB
+staged fasth3-omni-8step-v1 [transformer_ref]: 70142325293 bytes in 26 s (2697 MB/s), 0 files wrong
+tab fasth3-omni exit 0 179016 ms: 17 timesteps […] → /root/tables/fasth3-omni.adaln.safetensors (164.9 MB) in 165.2s
+ok /root/tables/fasth3-omni.adaln.safetensors: fasth3-omni Ref2va transformer_ref, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+staged longlive-h3 [transformer]: 66280569250 bytes in 20 s (3314 MB/s), 0 files wrong
+tab longlive-h3 exit 0 172839 ms: 12 timesteps […] → /root/tables/longlive-h3.adaln.safetensors (116.4 MB) in 159.1s
+ok /root/tables/longlive-h3.adaln.safetensors: longlive-h3 T2va transformer, 12 timesteps (12 rows held), 50 blocks, 116.4 MB
+== against the earlier tables (21:08:40)
+total 274676
+drwx------ 2 root root        92 Dec 14 21:08 .
+drwx------ 1 root root      4096 Dec 14 21:08 ..
+-rw------- 1 root root 164875580 Dec 14 21:08 fasth3-omni.adaln.safetensors
+-rw------- 1 root root 116384008 Dec 14 21:08 longlive-h3.adaln.safetensors
+-- h3 vs h3-rs/tables/base.tables: h3.format=adaln/1 h3.hidden=5376 h3.variant=h3 timesteps=99 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer h3.variant=h3 timesteps=99 dtype=F16
+   payload sha256 new ad3bf97eff7f8efb old ad3bf97eff7f8efb; timesteps 99 / 99, common 99; 51 tensors; IDENTICAL rows
+-- h3-25step vs h3-rs/tables/base25.tables: h3.format=adaln/1 h3.hidden=5376 h3.variant=h3 timesteps=51 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer h3.variant=h3 timesteps=51 dtype=F16
+   payload sha256 new 1be477c44bfe6092 old 1be477c44bfe6092; timesteps 51 / 51, common 51; 51 tensors; IDENTICAL rows
+-- fasth3-v1 vs h3-rs/tables/v1-vsa.tables: h3.format=adaln/1 h3.hidden=5376 h3.variant=fasth3-v1 timesteps=10 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer h3.variant=fasth3-v1 timesteps=10 dtype=F16
+   payload sha256 new 2e00fd74691bda26 old 5ed0a345098bc87e; timesteps 10 / 10, common 10; 51 tensors; 5006142 values differ, max |diff| 0.0156
+-- fasth3-v1 vs h3-rs/tables/v1.tables: h3.format=adaln/1 h3.hidden=5376 h3.variant=fasth3-v1 timesteps=10 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer h3.variant=fasth3-v1 timesteps=10 dtype=F16
+   payload sha256 new 2e00fd74691bda26 old 890b14e2f2994dd7; timesteps 10 / 10, common 10; 51 tensors; 47918158 values differ, max |diff| 1.25
+-- fasth3-v2 vs h3-rs/tables/v2.tables: h3.format=adaln/1 h3.hidden=5376 h3.variant=fasth3-v2 timesteps=18 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer h3.variant=fasth3-v2 timesteps=18 dtype=F16
+   payload sha256 new 3f5228bf187a6578 old 532babd7e20eb9c2; timesteps 18 / 18, common 18; 51 tensors; 28628 values differ, max |diff| 0.0625
+-- fasth3-omni vs h3-rs/tables/omni.tables: h3.format=adaln/1 h3.hidden=5376 h3.variant=fasth3-omni timesteps=17 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer_ref h3.variant=fasth3-omni timesteps=17 dtype=F16
+   payload sha256 new 355b7b2ab663a0ae old ce99d8c223aa20c9; timesteps 17 / 17, common 17; 51 tensors; 23970 values differ, max |diff| 0.0625
+-- pika-flex vs h3-rs/tables/pika.tables: h3.format=adaln/1 h3.hidden=5376 h3.variant=pika-flex timesteps=13 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer h3.variant=pika-flex timesteps=13 dtype=F16
+   payload sha256 new e1bd8619261acbd1 old e1bd8619261acbd1; timesteps 13 / 13, common 13; 51 tensors; IDENTICAL rows
+-- pika-flex-ref vs h3-rs/tables/pika.tables: h3.format=adaln/1 h3.hidden=5376 h3.variant=pika-flex timesteps=13 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer_ref h3.variant=pika-flex timesteps=13 dtype=F16
+   payload sha256 new 2662b16e0b5353f9 old e1bd8619261acbd1; timesteps 13 / 13, common 13; 51 tensors; 60078309 values differ, max |diff| 0.5
+-- h3-plug4 vs h3-rs/plug4/plug4.tables: h3.format=adaln/1 h3.hidden=5376 h3.variant=h3-plug4 timesteps=9 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer h3.variant=h3-plug4 timesteps=9 dtype=F16
+   payload sha256 new 7f4ed144cf29b060 old 7f4ed144cf29b060; timesteps 9 / 9, common 9; 51 tensors; IDENTICAL rows
+-- h3-plug4-ref vs h3-rs/plug4/plug4-ref.tables: h3.format=adaln/1 h3.hidden=5376 h3.variant=h3-plug4 timesteps=9 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer_ref h3.variant=h3-plug4 timesteps=9 dtype=F16
+   payload sha256 new e8baa89560f357c6 old e8baa89560f357c6; timesteps 9 / 9, common 9; 51 tensors; IDENTICAL rows
+-- fasth3-omni vs /root/old/fasth3-omni.adaln.safetensors: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer_ref h3.variant=fasth3-omni timesteps=17 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer_ref h3.variant=fasth3-omni timesteps=17 dtype=F16
+   payload sha256 new 355b7b2ab663a0ae old 355b7b2ab663a0ae; timesteps 17 / 17, common 17; 51 tensors; IDENTICAL rows
+-- longlive-h3 vs /root/old/longlive-h3.adaln.safetensors: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer h3.variant=longlive-h3 timesteps=12 dtype=F16
+   new: h3.format=adaln/1 h3.hidden=5376 h3.transformer=transformer h3.variant=longlive-h3 timesteps=12 dtype=F16
+   payload sha256 new 98e644bb698549a0 old 98e644bb698549a0; timesteps 12 / 12, common 12; 51 tensors; IDENTICAL rows
+-- h3 vs h3-cfg: timesteps 99 / 99, common 99; 51 tensors; IDENTICAL rows
+-- h3 vs h3-plug4: timesteps 99 / 9, common 4; 51 tensors; IDENTICAL rows
+-- h3 vs h3-turbo8: timesteps 99 / 17, common 4; 51 tensors; 4124277 values differ, max |diff| 0.0175
+-- h3 vs pika-flex: timesteps 99 / 13, common 5; 51 tensors; IDENTICAL rows
+-- h3-ref vs pika-flex-ref: timesteps 99 / 13, common 5; 51 tensors; IDENTICAL rows
+8f0d52c4b5246a77518a4390e5f997bc36d5c27e21261fc30dcc0b72bb4da907  fasth3-omni-fp8.adaln.safetensors
+4a1f75786625c269a3d853a6e690d7642cd80700d40f2c026f14d0ec44847fc7  fasth3-omni-nvfp4.adaln.safetensors
+77db9e380345984c43bb90dff3a310f804624abc2066f8c2d4586b8c04ac2912  fasth3-omni.adaln.safetensors
+405f960918f1b6a3031f698623bcd58854bf909fff5dd9f86530c033018a4b62  fasth3-qad-v2.adaln.safetensors
+585e6d69e4ff4a24eb493d854bd48f4ea9ec57110d78e9fd72b9ffa3f2cb75fa  fasth3-trim-bf16.adaln.safetensors
+d2e87d87193266a596318a610f1e17ed45c5b4be55a3bea111d3f59604e1dfb9  fasth3-trim-fp8.adaln.safetensors
+b16d0fa9495b9a68f3f03acf2ed0a1d881d16bac5112e5e1045273eaafe8d8b9  fasth3-trim.adaln.safetensors
+8d49090f9eaee37242994c4bf60d8a273de6bec6dafd461e01e0da69a6f23191  fasth3-v1.adaln.safetensors
+5597515a717118d8391ec9007c2aa9ef611cb6695a7710aea3e34d2e08e756e6  fasth3-v2.adaln.safetensors
+b7a2df08c30c59dd13f9b23b2b6a15e0d419cb71707ce00eaa6648ca777c4957  h3-25step.adaln.safetensors
+758ff7abd27d1280c49a1fa3456ba23296a9db4922da95451d61b8317a2a8fc8  h3-cfg.adaln.safetensors
+453a963e5db57053ff27ba403a24a047ebec2f072f859ddd7e9d3f9647e79344  h3-plug4-ref.adaln.safetensors
+74877baed9495bb3d5d020822facb01befa4ce14c26eab277bfa55cf9f8f1529  h3-plug4.adaln.safetensors
+e79f305cefd465f7fe03fde449e4b6dab1f69e863ff127e847bd0e96e4f7eb4a  h3-ref.adaln.safetensors
+dae3f4b7d16d340e60aa4b8f5f7be2849067ffecb2f7c6a26d0dccdc1a6ecb20  h3-turbo4-ref.adaln.safetensors
+66d83f48d9a7242c23d8c75ac137c4aff2a4c018f5dabd0f3f00d8254912c025  h3-turbo4.adaln.safetensors
+47cdad899936a2b3ad2563eb1b70f3c5464ed89355a1e3f769eb1606d0d74465  h3-turbo8-ref.adaln.safetensors
+10403b06a5b72f5313ff97b33c3a355779ef6d3caed588e10f566547b1198be2  h3-turbo8.adaln.safetensors
+abcc3d716c65c1b7efff6c0f128c162e283b08215fce85161fb499ee6e35171f  h3.adaln.safetensors
+f257993ec83db6ccc24e3973e8c8b13fe3f66d8735bb69476bbfc3c645c76d7a  longlive-h3.adaln.safetensors
+9d336187b0557c3c3d6305ad788b140c7733ff2cd92c82b27429c23fd07c1639  pika-flex-ref.adaln.safetensors
+ebe7e03b100d6e6bdf333b0485b616f1c73a850f20dad1eb27bb376cac7d6450  pika-flex.adaln.safetensors
+8dd7ae6a3b6b2feb8cba9a6e6956e7fd315f9071fbd08a399ace715d9089e04c  pika-plug4-ref.adaln.safetensors
+de9f763ec2af1f1f680e901c17c7398cf71c91a3e07007ea27189a835e002c78  pika-plug4.adaln.safetensors
+total 5837876
+drwx------ 2 root root      4096 Dec 14 21:09 .
+drwx------ 1 root root      4096 Dec 14 21:08 ..
+-rw------- 1 root root 164875580 Dec 14 20:52 fasth3-omni-fp8.adaln.safetensors
+-rw------- 1 root root 164875580 Dec 14 20:53 fasth3-omni-nvfp4.adaln.safetensors
+-rw------- 1 root root 164875580 Dec 14 21:05 fasth3-omni.adaln.safetensors
+-rw------- 1 root root 174573888 Dec 14 20:49 fasth3-qad-v2.adaln.safetensors
+-rw------- 1 root root 146704048 Dec 14 20:58 fasth3-trim-bf16.adaln.safetensors
+-rw------- 1 root root 146704040 Dec 14 20:48 fasth3-trim-fp8.adaln.safetensors
+-rw------- 1 root root 146704072 Dec 14 20:54 fasth3-trim.adaln.safetensors
+-rw------- 1 root root  96987368 Dec 14 20:31 fasth3-v1.adaln.safetensors
+-rw------- 1 root root 174573888 Dec 14 21:01 fasth3-v2.adaln.safetensors
+-rw------- 1 root root 494618084 Dec 14 20:06 h3-25step.adaln.safetensors
+-rw------- 1 root root 960136884 Dec 14 20:28 h3-cfg.adaln.safetensors
+-rw------- 1 root root  87289012 Dec 14 20:12 h3-plug4-ref.adaln.safetensors
+-rw------- 1 root root  87289012 Dec 14 20:09 h3-plug4.adaln.safetensors
+-rw------- 1 root root 960136884 Dec 14 20:03 h3-ref.adaln.safetensors
+-rw------- 1 root root  87289020 Dec 14 20:22 h3-turbo4-ref.adaln.safetensors
+-rw------- 1 root root  87289012 Dec 14 20:15 h3-turbo4.adaln.safetensors
+-rw------- 1 root root 164875580 Dec 14 20:25 h3-turbo8-ref.adaln.safetensors
+-rw------- 1 root root 164875572 Dec 14 20:18 h3-turbo8.adaln.safetensors
+-rw------- 1 root root 960136876 Dec 14 20:00 h3.adaln.safetensors
+-rw------- 1 root root 116384008 Dec 14 21:08 longlive-h3.adaln.safetensors
+-rw------- 1 root root 126082324 Dec 14 20:38 pika-flex-ref.adaln.safetensors
+-rw------- 1 root root 126082324 Dec 14 20:35 pika-flex.adaln.safetensors
+-rw------- 1 root root  87289012 Dec 14 20:45 pika-plug4-ref.adaln.safetensors
+-rw------- 1 root root  87289012 Dec 14 20:42 pika-plug4.adaln.safetensors
+-rw------- 1 root root      2300 Dec 14 21:09 sha256.txt
+fasth3-omni-fp8: 50886997276 bytes, copy 15 s, sha256 17/17 ok 9 s, renamed to /workspace/weights/fasth3-omni-fp8
+fasth3-omni-nvfp4-qad: 39675559625 bytes, copy 16 s, sha256 11/11 ok 19 s, renamed to /workspace/weights/fasth3-omni-nvfp4-qad
+volcopy done
+omni-v1 21 OK of 21 in 17s
+Filesystem                Size  Used Avail Use% Mounted on
+overlay                   750G  363G  388G  49% /
+mfs#euro.runpod.net:9421  2.3P  1.8P  502T  79% /workspace
+exit 0
+

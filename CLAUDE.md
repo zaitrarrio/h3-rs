@@ -359,14 +359,21 @@ State and invariants only; the reasoning is in `docs/design.md`.
   DELETE /api/v0/instances/<id>/` with the instance key) plus a final
   self-destroy command: a timer in the controlling session dies with it.
   RunPod (`scripts/runpod/`, same R2 command channel): the EU network
-  volume `fv-weights-h3-ltx-500` (750 GB since 2026-11-12, EU-RO-1, shared
-  with fastvideo-rs, add-only, `/workspace/weights/<tree>/` with
-  `.complete` / `.fv-revision` / `.fv-source`) holds h3-base, h3-ref2va,
-  h3-8step (V2), fasth3-omni-8step-v1, fasth3-trim-8step-nvfp4, the 4-step
-  LoRA, pika-h3-flex, open-h3-regenerate-2k, the fox assets (`h3-rs/`),
-  the V2 / Omni / base / Pika AdaLN tables
-  (`h3-rs/tables/`) and the stored MXFP8 V2 (`h3-8step-mxfp8/`): 689 GB
-  (`docs/runs/2026-11-12-runpod-volume-fill`). It is a FUSE network
+  volume `fv-weights-h3-ltx-500` (1800 GB by 2026-12-14, 1.5 TB used,
+  EU-RO-1, shared with fastvideo-rs, add-only, `/workspace/weights/<tree>/`
+  with `.complete` / `.fv-revision` / `.fv-source`) holds h3-base,
+  h3-ref2va, h3-8step (V2), fasth3-omni-8step-v1, fasth3-trim-8step, the
+  4-step LoRA, pika-h3-flex, open-h3-regenerate-2k, longlive-h3, the
+  quantized releases (fasth3-trim-8step-fp8, fasth3-qad-v2,
+  fasth3-omni-fp8, fasth3-omni-nvfp4-qad, since 2026-12-14), the stored
+  MXFP8 V2 (`h3-8step-mxfp8/`), the fox assets and older tables
+  (`/workspace/h3-rs/`), and every preset's AdaLN tables under
+  `weights/h3-rs/tables/<folder>/` (below)
+  (`docs/runs/2026-11-12-runpod-volume-fill`,
+  `docs/runs/2026-12-14-runpod-pro6000-adaln-tables`).
+  `fasth3-trim-8step-nvfp4/` there is no longer the ComfyUI single file
+  (since 2026-12-03 a FastVideo-layout tree without `.complete`; the file
+  is in `fasth3-trim-8step-nvfp4.broken-2026-12-03/`): take it from R2. It is a FUSE network
   filesystem that `cp` reads at 0.8 GB/s per stream (1.9 GB/s with
   eight) but the mmap loader pages at 0.2 GB/s, so **stage the trees a
   run needs onto the container disk** (`H3_STAGE="TREE[:SUB,…] …"` at
@@ -488,7 +495,8 @@ State and invariants only; the reasoning is in `docs/design.md`.
   (`fasth3-trim-8step-fp8`, `fasth3-qad-v2`, `fasth3-omni-fp8`,
   `fasth3-omni-nvfp4-qad`; `transformer[_ref]/`, `fastvideo_inference.json`,
   `sha256.txt`, and for Trim-FP8 / QAD-v2 the LynnReal `vae/` (bf16 only);
-  Trim bf16 was already `fasth3-trim-8step/`). RTX PRO 6000 Server Edition, 600 W, 595.112.07,
+  Trim bf16 was already `fasth3-trim-8step/`); on the EU volume since
+  2026-12-14. RTX PRO 6000 Server Edition, 600 W, 595.112.07,
   1344×768×124, seed 7 (`docs/runs/2026-12-14-runpod-pro6000-quant-releases`):
   Trim bf16 denoise 42.9 s (8 × 5.3–5.4 s), decode 7.7 s, peak 48.4 GB;
   `--weights mxfp8` 33.8 s, 35.6 GB; Trim-FP8 42.9 s, 48.4 GB (W8A16:
@@ -750,7 +758,25 @@ State and invariants only; the reasoning is in `docs/design.md`.
 - AdaLN: the 13 B modulation weights are never resident. Tables are computed
   per generation by streaming each block's weight through the backend once,
   or loaded from an `h3 adaln-tables` file; `h3 quantize --skip-adaln` then
-  writes a DiT without them.
+  writes a DiT without them. A file stores F16 rows unless `--f32`: F16
+  rounds them, and the run is then another sample of the scene, not the
+  run that computes its own (288p, Server Edition: h3-plug4 21.0 dB,
+  h3-turbo8 24.7, fasth3-qad-v2 22.7; F16 files agree with each other
+  byte for byte). An F32 table reproduced h3-plug4's own-table run byte
+  for byte but not fasth3-qad-v2's (22.1 dB): `adaln-tables` computes the
+  preset's superset of timesteps in one GEMM and `generate` only its plan's,
+  and the rows likely depend on the batch (unverified). Nothing
+  reproduces every run until a row stops depending on its batch. `adaln-tables … --check` validates a file for a preset
+  without reading weights. Precomputed for every preset but `regen-2k`
+  (which computes its own with the Sharp curve branches) and each task's
+  transformer (`<preset>[-ref]`, plus `h3-25step`), 24 F16 files: R2
+  `fv-weights/weights/h3-rs/tables/20261214-h3-859226c/` (5.84 GB) and the
+  same folder on the EU volume under `/workspace/weights/h3-rs/tables/`,
+  with `sha256.txt`
+  (`docs/runs/2026-12-14-runpod-pro6000-adaln-tables`). The F16 set
+  equals the earlier base / 25-step / Pika / plug4 tables and R2's
+  `20261210-h3-0.2.0` Omni and LongLive-H3 ones in payload. A table
+  costs 160–215 s on the base DiT whatever its timestep count.
 - VSA-H3 (`h3_core::vsa`): dense prefix tiles never straddle segments;
   per-region top-k with ties to the lower index; the gate branch is
   `softmax(all tiles) · V̄ · gate`; reference videos are regions at keep rate
