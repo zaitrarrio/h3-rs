@@ -1,0 +1,5 @@
+/root/g-bf16-stream: shape [33, 5120] rel 0.0000e+00 cos 1.000000 min row cos 1.000000
+/root/g-int8-resident: shape [33, 5120] rel 2.8563e-03 cos 0.999996 min row cos 0.999522
+/root/g-int8-stream: shape [33, 5120] rel 2.8563e-03 cos 0.999996 min row cos 0.999522
+/root/g-nvfp4-resident: shape [33, 5120] rel 1.6837e-01 cos 0.999659 min row cos 0.986270
+/root/g-nvfp4-stream: shape [33, 5120] rel 1.6837e-01 cos 0.999659 min row cos 0.986270

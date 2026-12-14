@@ -1,0 +1,26 @@
+numpy ok
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 595.112.07, 600.00 W, 2430 MHz
+weights 0.3.0
+weights: 1 files (0 already complete), 11.89 GB moved of 11.89 GB in 38.3 s (0.31 GB/s), 11 slow GETs cut
+== verification (21:53:15)
+t32 fasth3-qad-v2 exit 0 86289 ms: 18 timesteps […] → /root/tables32/fasth3-qad-v2.adaln.safetensors (174.6 MB) in 72.4s
+ok /root/tables32/fasth3-qad-v2.adaln.safetensors: fasth3-qad-v2 T2va transformer, 18 timesteps (18 rows held), 50 blocks, 174.6 MB
+t32 h3-plug4 exit 0 201339 ms: 9 timesteps […] → /root/tables32/h3-plug4.adaln.safetensors (87.3 MB) in 186.6s
+ok /root/tables32/h3-plug4.adaln.safetensors: h3-plug4 T2va transformer, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+t32 h3-turbo8 exit 0 201732 ms: 17 timesteps […] → /root/tables32/h3-turbo8.adaln.safetensors (164.9 MB) in 187.0s
+ok /root/tables32/h3-turbo8.adaln.safetensors: h3-turbo8 T2va transformer, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+encode exit 0 24 s
+=== plug4-own
+plug4-own exit 0 wall 178316 ms peak 47165 MiB
+run 0: total 63.16s  prepare 0.07s  adaln 57.96s  denoise 3.18s (["0.80", "0.80", "0.79", "0.79"])  decode 1.75s  audio 0.18s
+wrote /root/res/plug4-own.y4m (124 frames 480x288) and /root/res/plug4-own.wav
+=== plug4-own-t32
+plug4-own-t32 exit 0 wall 142739 ms peak 46685 MiB
+run 0: total 5.21s  prepare 0.07s  adaln 0.00s  denoise 3.18s (["0.80", "0.79", "0.79", "0.79"])  decode 1.77s  audio 0.18s
+wrote /root/res/plug4-own-t32.y4m (124 frames 480x288) and /root/res/plug4-own-t32.wav
+=== plug4-own-t32-t16
+plug4-own-t32-t16 exit 0 wall 139086 ms peak 46685 MiB
+run 0: total 5.23s  prepare 0.07s  adaln 0.00s  denoise 3.19s (["0.80", "0.80", "0.80", "0.80"])  decode 1.78s  audio 0.18s
+wrote /root/res/plug4-own-t32-t16.y4m (124 frames 480x288) and /root/res/plug4-own-t32-t16.wav
+=== turbo8-own
+

@@ -1,0 +1,30 @@
+int8-convrot-26l vs dense-fasth3-trim-8step-vae-26l: PSNR y:56.554267 u:57.814772 v:57.880190 average:57.372249 min:56.857194 max:58.317485
+nvfp4-36l vs released: PSNR y:41.870431 u:51.195010 v:52.221890 average:45.817190 min:44.182294 max:49.056916
+nvfp4-8l vs nvfp4-36l: PSNR y:31.321801 u:43.429603 v:45.599207 average:35.683447 min:33.774548 max:40.693694
+nvfp4-8l vs released: PSNR y:31.092229 u:43.292815 v:45.504419 average:35.463537 min:33.567973 max:40.564434
+fast vs released: PSNR y:35.460667 u:46.036257 v:47.629335 average:39.631403 min:37.593658 max:43.473757
+taeh3 vs released: PSNR y:27.702611 u:38.204258 v:40.371048 average:31.892654 min:30.847110 max:35.434917
+exists, not written: weights/fasth3-vae-decoder-nvfp4/f01e6a23ac6066aa9eb622cf94b6259442e70ec2/vae_decoder_nvfp4/config.json
+PUT text_encoder/video_preprocessor_config.json 385 -> 200
+PUT text_encoder/preprocessor_config.json 390 -> 200
+PUT text_encoder/config.json 1930 -> 200
+PUT text_encoder/tokenizer_config.json 11003 -> 200
+PUT text_encoder/chat_template.json 5499 -> 200
+PUT text_encoder/merges.txt 1671839 -> 200
+PUT text_encoder/vocab.json 2776833 -> 200
+PUT text_encoder/model.safetensors.index.json 159196 -> 200
+PUT text_encoder/tokenizer.json 7032403 -> 200
+PUT vae_decoder_nvfp4_fast/config.json 1800 -> 200
+PUT vae_decoder_nvfp4_fast/decoder-nvfp4.safetensors 328147232 -> 200
+PUT vae_decoder_nvfp4/decoder-nvfp4.safetensors 1387637112 -> 200
+PUT text_encoder/model-00004-of-00004.safetensors 3659204564 -> 200
+PUT text_encoder/model-00003-of-00004.safetensors 4241221712 -> 200
+PUT text_encoder/model-00002-of-00004.safetensors 4270035088 -> 500
+PUT text_encoder/model-00001-of-00004.safetensors 4290567132 -> 500
+PUT root/sha-fasth3-text-encoder-nvfp4.txt 1334 -> 200
+PUT root/sha-fasth3-vae-decoder-nvfp4.txt 422 -> 200
+publish done Mon Dec 14 20:58:36 UTC 2026
+publish exit 0 219s
+packed 25513086 bytes
+exit 0
+

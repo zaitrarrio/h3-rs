@@ -1,0 +1,5 @@
+PUT model-00001-of-00004.safetensors 4290567132 -> 200
+PUT model-00002-of-00004.safetensors 4270035088 -> 200
+pass 1 205 s
+exit 0
+

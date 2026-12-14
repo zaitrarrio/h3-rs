@@ -1,0 +1,129 @@
+== verification clips (21:09:09): each variant computing its own tables, then with --tables
+encode exit 0 23 s
+=== plug4-own
+plug4-own exit 0 wall 181881 ms peak 47165 MiB
+step 1/4 0.80s
+step 2/4 0.80s
+step 3/4 0.80s
+step 4/4 0.80s
+run 0: total 57.61s  prepare 0.07s  adaln 52.39s  denoise 3.19s (["0.80", "0.80", "0.80", "0.80"])  decode 1.75s  audio 0.18s
+wrote /root/res/plug4-own.y4m (124 frames 480x288) and /root/res/plug4-own.wav
+=== plug4-tab
+plug4-tab exit 0 wall 108202 ms peak 46685 MiB
+step 1/4 0.80s
+step 2/4 0.80s
+step 3/4 0.80s
+step 4/4 0.80s
+run 0: total 5.23s  prepare 0.06s  adaln 0.00s  denoise 3.19s (["0.80", "0.80", "0.80", "0.80"])  decode 1.78s  audio 0.18s
+wrote /root/res/plug4-tab.y4m (124 frames 480x288) and /root/res/plug4-tab.wav
+=== plug4-old
+plug4-old exit 0 wall 105332 ms peak 46685 MiB
+step 1/4 0.80s
+step 2/4 0.80s
+step 3/4 0.80s
+step 4/4 0.80s
+run 0: total 5.23s  prepare 0.06s  adaln 0.00s  denoise 3.19s (["0.80", "0.80", "0.80", "0.80"])  decode 1.78s  audio 0.18s
+wrote /root/res/plug4-old.y4m (124 frames 480x288) and /root/res/plug4-old.wav
+plug4-own.y4m != plug4-tab.y4m
+PSNR y:16.320565 u:32.984111 v:36.383043 average:20.957435 min:20.078206 max:22.408604
+plug4-own.wav != plug4-tab.wav
+plug4-tab.y4m == plug4-old.y4m (byte-identical)
+plug4-tab.wav == plug4-old.wav (byte-identical)
+=== turbo8-own
+turbo8-own exit 0 wall 168921 ms peak 47165 MiB
+step 5/8 0.81s
+step 6/8 0.80s
+step 7/8 0.80s
+step 8/8 0.80s
+run 0: total 57.57s  prepare 0.06s  adaln 49.16s  denoise 6.40s (["0.80", "0.80", "0.80", "0.80", "0.81", "0.80", "0.80", "0.80"])  decode 1.75s  audio 0.18s
+wrote /root/res/turbo8-own.y4m (124 frames 480x288) and /root/res/turbo8-own.wav
+=== turbo8-tab
+turbo8-tab exit 0 wall 102338 ms peak 46685 MiB
+step 5/8 0.80s
+step 6/8 0.80s
+step 7/8 0.80s
+step 8/8 0.80s
+run 0: total 8.44s  prepare 0.06s  adaln 0.00s  denoise 6.38s (["0.79", "0.80", "0.80", "0.80", "0.80", "0.80", "0.80", "0.80"])  decode 1.80s  audio 0.18s
+wrote /root/res/turbo8-tab.y4m (124 frames 480x288) and /root/res/turbo8-tab.wav
+turbo8-own.y4m != turbo8-tab.y4m
+PSNR y:20.041119 u:37.189717 v:38.646507 average:24.671042 min:20.948970 max:31.969183
+turbo8-own.wav != turbo8-tab.wav
+-- turbo8 with h3-turbo4's table (must be refused: its adapter changes the modulation)
+Error: /root/tables/h3-turbo4.adaln.safetensors was computed for h3-turbo4, but h3-turbo8's adapter changes the AdaLN modulation: run `h3 adaln-tables --variant h3-turbo8` or leave out --tables
+=== qad-own
+qad-own exit 0 wall 93582 ms peak 18717 MiB
+step 5/8 0.35s
+step 6/8 0.35s
+step 7/8 0.35s
+step 8/8 0.35s
+run 0: total 57.02s  prepare 0.07s  adaln 52.61s  denoise 2.87s (["0.40", "0.35", "0.35", "0.36", "0.35", "0.35", "0.35", "0.35"])  decode 1.27s  audio 0.18s
+wrote /root/res/qad-own.y4m (124 frames 480x288) and /root/res/qad-own.wav
+=== qad-tab
+qad-tab exit 0 wall 40094 ms peak 18495 MiB
+step 5/8 0.35s
+step 6/8 0.35s
+step 7/8 0.35s
+step 8/8 0.36s
+run 0: total 4.51s  prepare 0.07s  adaln 0.00s  denoise 2.87s (["0.39", "0.35", "0.35", "0.35", "0.35", "0.35", "0.35", "0.36"])  decode 1.38s  audio 0.18s
+wrote /root/res/qad-tab.y4m (124 frames 480x288) and /root/res/qad-tab.wav
+qad-own.y4m != qad-tab.y4m
+PSNR y:18.277741 u:31.725106 v:33.516138 average:22.734277 min:21.392870 max:24.673618
+qad-own.wav != qad-tab.wav
+packed 4077328 bytes
+== tables to the run bucket and to the volume (21:23:09)
+sha256.txt ok (24 tables)
+uploaded
+volume: /workspace/weights/h3-rs/tables/20261214-h3-859226c (24 tables, sha256 ok on the volume)
+9307b50fcd8b0e91055a32707bf3b4e73f4bfe9f242bd41cf6b17597e1762b81
+flat /workspace/weights/h3-rs/tables/fasth3-omni.adaln.safetensors
+bc4da90f84f279817d5104939526d36ef3d18ae9c96efb298f177346b45020f1
+flat /workspace/weights/h3-rs/tables/longlive-h3.adaln.safetensors
+/workspace/weights/h3-rs/tables:
+total 283460
+drwxrwxrwx 3 root root   3000582 Dec 14 21:27 .
+drwxrwxrwx 3 root root   3000582 Dec 14 21:26 ..
+drwxrwxrwx 2 root root   3000556 Dec 14 21:27 20261214-h3-859226c
+-rw-rw-rw- 1 root root 164875580 Dec 14 21:27 fasth3-omni.adaln.safetensors
+-rw-rw-rw- 1 root root 116384008 Dec 14 21:27 longlive-h3.adaln.safetensors
+
+/workspace/weights/h3-rs/tables/20261214-h3-859226c:
+total 5843700
+drwxrwxrwx 2 root root   3000556 Dec 14 21:27 .
+drwxrwxrwx 3 root root   3000582 Dec 14 21:27 ..
+-rw-rw-rw- 1 root root       144 Dec 14 21:27 .complete
+-rw-rw-rw- 1 root root        33 Dec 14 21:27 .fv-source
+-rw-rw-rw- 1 root root 164875580 Dec 14 21:27 fasth3-omni-fp8.adaln.safetensors
+-rw-rw-rw- 1 root root 164875580 Dec 14 21:27 fasth3-omni-nvfp4.adaln.safetensors
+-rw-rw-rw- 1 root root 164875580 Dec 14 21:27 fasth3-omni.adaln.safetensors
+-rw-rw-rw- 1 root root 174573888 Dec 14 21:27 fasth3-qad-v2.adaln.safetensors
+-rw-rw-rw- 1 root root 146704048 Dec 14 21:27 fasth3-trim-bf16.adaln.safetensors
+-rw-rw-rw- 1 root root 146704040 Dec 14 21:27 fasth3-trim-fp8.adaln.safetensors
+-rw-rw-rw- 1 root root 146704072 Dec 14 21:27 fasth3-trim.adaln.safetensors
+-rw-rw-rw- 1 root root  96987368 Dec 14 21:27 fasth3-v1.adaln.safetensors
+-rw-rw-rw- 1 root root 174573888 Dec 14 21:27 fasth3-v2.adaln.safetensors
+-rw-rw-rw- 1 root root 494618084 Dec 14 21:27 h3-25step.adaln.safetensors
+-rw-rw-rw- 1 root root 960136884 Dec 14 21:27 h3-cfg.adaln.safetensors
+-rw-rw-rw- 1 root root  87289012 Dec 14 21:27 h3-plug4-ref.adaln.safetensors
+-rw-rw-rw- 1 root root  87289012 Dec 14 21:27 h3-plug4.adaln.safetensors
+-rw-rw-rw- 1 root root 960136884 Dec 14 21:27 h3-ref.adaln.safetensors
+-rw-rw-rw- 1 root root  87289020 Dec 14 21:27 h3-turbo4-ref.adaln.safetensors
+-rw-rw-rw- 1 root root  87289012 Dec 14 21:27 h3-turbo4.adaln.safetensors
+-rw-rw-rw- 1 root root 164875580 Dec 14 21:27 h3-turbo8-ref.adaln.safetensors
+-rw-rw-rw- 1 root root 164875572 Dec 14 21:27 h3-turbo8.adaln.safetensors
+-rw-rw-rw- 1 root root 960136876 Dec 14 21:27 h3.adaln.safetensors
+-rw-rw-rw- 1 root root 116384008 Dec 14 21:27 longlive-h3.adaln.safetensors
+-rw-rw-rw- 1 root root 126082324 Dec 14 21:27 pika-flex-ref.adaln.safetensors
+-rw-rw-rw- 1 root root 126082324 Dec 14 21:27 pika-flex.adaln.safetensors
+-rw-rw-rw- 1 root root  87289012 Dec 14 21:27 pika-plug4-ref.adaln.safetensors
+-rw-rw-rw- 1 root root  87289012 Dec 14 21:27 pika-plug4.adaln.safetensors
+-rw-rw-rw- 1 root root      2300 Dec 14 21:27 sha256.txt
+fasth3-trim-8step-fp8: 25566928561 bytes, copy 8 s, sha256 13/13 ok 11 s, renamed to /workspace/weights/fasth3-trim-8step-fp8
+fasth3-qad-v2: 43858493652 bytes, copy 16 s, sha256 12/12 ok 19 s, renamed to /workspace/weights/fasth3-qad-v2
+fasth3-omni-fp8: 50886997276 bytes, copy 15 s, sha256 17/17 ok 9 s, renamed to /workspace/weights/fasth3-omni-fp8
+fasth3-omni-nvfp4-qad: 39675559625 bytes, copy 16 s, sha256 11/11 ok 19 s, renamed to /workspace/weights/fasth3-omni-nvfp4-qad
+volcopy done
+omni-v1 21 OK of 21 in 17s
+1.5T	/workspace
+overlay         750G  364G  387G  49% /
+exit 0
+

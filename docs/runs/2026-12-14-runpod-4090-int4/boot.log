@@ -1,0 +1,59 @@
+== boot Mon Dec 14 20:27:42 UTC 2026 pod 6liqjpj2325bka
+Mon Dec 14 20:27:42 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 595.112.07             Driver Version: 595.112.07     CUDA Version: 13.2     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GeForce RTX 4090        On  |   00000000:C1:00.0 Off |                  Off |
+|  0%   30C    P8             17W /  450W |       1MiB /  24564MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+weights: R2
+               total        used        free      shared  buff/cache   available
+Mem:             503          43         242           0         221         460
+Swap:              0           0           0
+64
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         260G   82M  260G   1% /
+W: <url> Key is stored in legacy trusted.gpg keyring (/etc/apt/trusted.gpg), see the DEPRECATION section in apt-key(8) for details.
+debconf: delaying package configuration, since apt-utils is not installed
+apt ok
+binary ok
+R2: 52 files, 146805238641 bytes
+weights: 14.6 / 146.8 GB, 0.46 GB/s
+weights: 27.2 / 146.8 GB, 0.44 GB/s
+weights: /w/h3-base/text_encoder/model-00007-of-00014.safetensors range 0: cut a slow GET (0.22 MB/s after 10.0 s (recent ranges 21 MB/s)), 2236416 of 67108864 bytes in; fetching the rest again
+weights: 42.4 / 146.8 GB, 0.46 GB/s
+weights: 57.8 / 146.8 GB, 0.47 GB/s
+weights: 71.7 / 146.8 GB, 0.47 GB/s
+weights: /w/h3-base/transformer/diffusion_pytorch_model-00003-of-00014.safetensors range 65: cut a slow GET (6.25 MB/s after 10.5 s (recent ranges 19 MB/s)), 65806336 of 67108864 bytes in; fetching the rest again
+weights: /w/h3-base/transformer/diffusion_pytorch_model-00004-of-00014.safetensors range 16: cut a slow GET (1.70 MB/s after 10.7 s (recent ranges 19 MB/s)), 18227200 of 67108864 bytes in; fetching the rest again
+weights: 88.9 / 146.8 GB, 0.49 GB/s
+weights: 103.7 / 146.8 GB, 0.49 GB/s
+weights: 116.7 / 146.8 GB, 0.48 GB/s
+weights: 129.0 / 146.8 GB, 0.47 GB/s
+weights: /w/h3-base/vae/diffusion_pytorch_model-00001-of-00003.safetensors range 5: cut a slow GET (0.44 MB/s after 12.9 s (recent ranges 16 MB/s)), 5709824 of 67108864 bytes in; fetching the rest again
+weights: /w/h3-base/vae/diffusion_pytorch_model-00001-of-00003.safetensors range 0: cut a slow GET (0.15 MB/s after 12.9 s (recent ranges 16 MB/s)), 1974272 of 67108864 bytes in; fetching the rest again
+weights: /w/h3-base/vae/diffusion_pytorch_model-00001-of-00003.safetensors range 28: cut a slow GET (0.61 MB/s after 11.2 s (recent ranges 19 MB/s)), 6823936 of 67108864 bytes in; fetching the rest again
+weights: 143.1 / 146.8 GB, 0.47 GB/s
+weights: 52 files (0 already complete), 146.81 GB moved of 146.81 GB in 312.7 s (0.47 GB/s), 6 slow GETs cut
+weights 137G in 314s
+READY
+== cmd 1 Mon Dec 14 20:33:40 UTC 2026
+== cmd 2 Mon Dec 14 20:34:56 UTC 2026
+== cmd 3 Mon Dec 14 20:35:32 UTC 2026
+== cmd 4 Mon Dec 14 21:03:28 UTC 2026
+== cmd 5 Mon Dec 14 21:46:56 UTC 2026
+== cmd 6 Mon Dec 14 21:50:03 UTC 2026
+

@@ -122,6 +122,7 @@ impl SafetensorsDir {
                 let mut v: Vec<PathBuf> = std::fs::read_dir(path)?
                     .filter_map(|e| e.ok().map(|e| e.path()))
                     .filter(|p| p.extension().is_some_and(|e| e == "safetensors"))
+                    .filter(|p| p.file_name().is_none_or(|n| n != INT8_CONVROT_FILE))
                     .collect();
                 v.sort();
                 files.extend(v);
@@ -724,6 +725,126 @@ pub fn vae_source_key(name: &str) -> String {
     } else {
         n
     }
+}
+
+/// The file name of FastVideo's INT8 ConvRot overlay of the LynnReal video
+/// VAE decoder (Kijai's ComfyUI `int8_tensorwise` export, shipped in the
+/// FastH3 Trim / QAD-v2 `vae/` folders beside the dense f16 VAE). A directory
+/// open skips it: its decoder tensors (ComfyUI names, int8 codes) would
+/// shadow the dense VAE's, as FastVideo's `dense_vae_safetensors` also keeps
+/// it out of the dense load.
+pub const INT8_CONVROT_FILE: &str = "minimax_h3_video_vae_int8_convrot.safetensors";
+
+/// A released replacement video decoder (`h3_model::vae::VideoVae::load_release_decoder`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum DecoderFile {
+    /// ComfyUI `int8_tensorwise` (+ ConvRot): per block `attn.to_qkv`
+    /// (per-head `[q, k, v]`), `attn.to_out`, `ff.w1` (`[gate | value]`),
+    /// `ff.w2` as I8 `[out, in]` + `weight_scale` F32 `[out, 1]` + a JSON
+    /// `comfy_quant` marker; `x_embedder` for `proj_in`. `rotation`: the
+    /// ConvRot group (`convrot_groupsize`) when the weights are rotated.
+    Int8 { rotation: Option<usize> },
+    /// FastVideo's `fastvideo_h3_decoder_nvfp4_packed_v1`: per block linear
+    /// `packed_weight` U8 `[out, in/2]` (first code low), `weight_inv_scale`
+    /// (E4M3, FlashInfer 128×4 swizzle), `weight_global_sf` (`2688 /
+    /// amax(w)`), `bias` bf16, `input_amax`; every other tensor in the
+    /// trained decoder's dtype, `post_quant_conv` included. `layers`: the
+    /// student's depth; `act`: the activations' tensor scale (`unit` → 1,
+    /// `static` → `2688 / input_amax`, `dynamic` → the per-call maximum).
+    Nvfp4 {
+        layers: usize,
+        act: String,
+        rotation: Option<usize>,
+        skip_blocks: Vec<usize>,
+    },
+}
+
+impl DecoderFile {
+    /// What `src` (one decoder file) holds, from its header; `None` for a
+    /// plain (dense) VAE.
+    pub fn detect(src: &SafetensorsDir) -> Result<Option<Self>> {
+        if let Some(fmt) = src.metadata("format")
+            && fmt.starts_with("fastvideo_h3_decoder_nvfp4")
+        {
+            if fmt != "fastvideo_h3_decoder_nvfp4_packed_v1" {
+                return Err(Error::Weights(format!(
+                    "{fmt}: only the pre-packed NVFP4 decoder (`decoder-nvfp4.safetensors`) is read"
+                )));
+            }
+            let meta: serde_json::Value =
+                serde_json::from_str(&src.metadata("nvfp4_metadata").ok_or_else(|| {
+                    Error::Weights("NVFP4 decoder without nvfp4_metadata".into())
+                })?)
+                .map_err(|e| Error::Weights(format!("nvfp4_metadata: {e}")))?;
+            if meta.get("block_size").and_then(|v| v.as_u64()) != Some(16) {
+                return Err(Error::Weights(format!(
+                    "NVFP4 decoder block_size {:?}, expected 16",
+                    meta.get("block_size")
+                )));
+            }
+            let layers = meta
+                .get("student_layers")
+                .and_then(|v| v.as_u64())
+                .ok_or_else(|| Error::Weights("NVFP4 decoder without student_layers".into()))?
+                as usize;
+            let act = meta
+                .get("act_scale")
+                .and_then(|v| v.as_str())
+                .unwrap_or("dynamic")
+                .to_string();
+            if !matches!(act.as_str(), "unit" | "static" | "dynamic") {
+                return Err(Error::Weights(format!("NVFP4 decoder act_scale `{act}`")));
+            }
+            let rotation = meta
+                .get("rotation_group")
+                .and_then(|v| v.as_u64())
+                .map(|g| g as usize);
+            let skip_blocks = meta
+                .get("skip_blocks")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_u64())
+                        .map(|x| x as usize)
+                        .collect()
+                })
+                .unwrap_or_default();
+            return Ok(Some(DecoderFile::Nvfp4 {
+                layers,
+                act,
+                rotation,
+                skip_blocks,
+            }));
+        }
+        let marker = "decoder.transformer_blocks.0.attn.to_qkv.comfy_quant";
+        if src.contains_raw(marker) {
+            let m = comfy_quant_marker(src, marker)?;
+            if m.get("format").and_then(|v| v.as_str()) != Some("int8_tensorwise") {
+                return Err(Error::Weights(format!(
+                    "{marker}: format {:?}, expected int8_tensorwise",
+                    m.get("format")
+                )));
+            }
+            let rotation = if m.get("convrot").and_then(|v| v.as_bool()) == Some(true) {
+                Some(
+                    m.get("convrot_groupsize")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(256) as usize,
+                )
+            } else {
+                None
+            };
+            return Ok(Some(DecoderFile::Int8 { rotation }));
+        }
+        Ok(None)
+    }
+}
+
+/// ComfyUI's `comfy_quant` marker: a U8 tensor holding JSON, NUL-padded.
+pub fn comfy_quant_marker(src: &SafetensorsDir, name: &str) -> Result<serde_json::Value> {
+    let (_, _, b) = src.raw(name)?;
+    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    serde_json::from_slice(&b[..end]).map_err(|e| Error::Weights(format!("{name}: {e}")))
 }
 
 /// Deterministic weights for every name a model asks for: `U(−a, a)` with

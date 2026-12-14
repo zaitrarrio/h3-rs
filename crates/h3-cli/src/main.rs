@@ -138,9 +138,33 @@ struct AttnArgs {
     /// Decode with the fast (Sol-H3) VAE decoder instead of the released one: its `.safetensors` file or the Open-H3-Regenerate-2K tree (`vae_fast/`). Its block linears follow --decoder-weights.
     #[arg(long)]
     fast_vae: Option<PathBuf>,
+    /// Decode with a released replacement decoder instead of the VAE's own:
+    /// FastVideo's INT8 ConvRot LynnReal decoder
+    /// (`vae/minimax_h3_video_vae_int8_convrot.safetensors` of the FastH3 Trim
+    /// / QAD-v2 releases) or an NVFP4 decoder (`vae_decoder_nvfp4{,_fast}/
+    /// decoder-nvfp4.safetensors` of FastH3-Omni-NVFP4-QAD); a directory
+    /// holding one of them works too. The VAE's `post_quant_conv` comes from
+    /// the dense VAE when the file has none.
+    #[arg(long)]
+    vae_decoder: Option<PathBuf>,
     /// Tokens per FFN chunk (default: all).
     #[arg(long)]
     ffn_chunk: Option<usize>,
+}
+
+/// A released decoder file, or the one a directory holds.
+pub(crate) fn release_decoder_file(p: &Path) -> Result<PathBuf> {
+    if !p.is_dir() {
+        return Ok(p.to_path_buf());
+    }
+    [
+        "decoder-nvfp4.safetensors",
+        h3_core::weights::INT8_CONVROT_FILE,
+    ]
+    .iter()
+    .map(|f| p.join(f))
+    .find(|f| f.is_file())
+    .ok_or_else(|| anyhow!("no released decoder file in {}", p.display()))
 }
 
 impl AttnArgs {
@@ -161,6 +185,39 @@ impl AttnArgs {
             eprintln!(
                 "fast VAE decoder: {} in {:.1}s",
                 p.display(),
+                t0.elapsed().as_secs_f64()
+            );
+        }
+        Ok(())
+    }
+
+    /// Whether the VAE's own decoder is replaced (`--fast-vae`,
+    /// `--vae-decoder`) or not needed (a TAE preview).
+    fn own_decoder(&self, preview: bool) -> bool {
+        !preview && self.fast_vae.is_none() && self.vae_decoder.is_none()
+    }
+
+    /// `--vae-decoder`: load the released decoder into `vae` (not for a
+    /// TAE preview); `dense` is the VAE it belongs to.
+    fn attach_release_decoder<B: Backend>(
+        &self,
+        be: &B,
+        vae: &mut VideoVae<B>,
+        dense: &SafetensorsDir,
+        preview: bool,
+    ) -> Result<()> {
+        if let (Some(p), false) = (&self.vae_decoder, preview) {
+            if self.fast_vae.is_some() {
+                bail!("--vae-decoder and --fast-vae are two decoders; give one");
+            }
+            let t0 = std::time::Instant::now();
+            let file = release_decoder_file(p)?;
+            vae.load_release_decoder(be, &SafetensorsDir::open(&file)?, dense)?;
+            eprintln!(
+                "VAE decoder: {} ({}, {} blocks) in {:.1}s",
+                file.display(),
+                vae.decoder.as_ref().map_or("?", |d| d.kind),
+                vae.cfg.decoder_layers,
                 t0.elapsed().as_secs_f64()
             );
         }
@@ -361,9 +418,20 @@ enum Cmd {
         /// Decode each this many times (the first includes one-time setup).
         #[arg(long, default_value_t = 1)]
         repeat: usize,
-        /// Write base.y4m / fast.y4m here.
+        /// Write `<decoder>.y4m` per decoder here.
         #[arg(long)]
         out_dir: Option<PathBuf>,
+        /// Also decode with another dense VAE's decoder (a `vae/` directory
+        /// with its `config.json`, e.g. the FastH3 Trim's LynnReal); repeatable.
+        #[arg(long)]
+        vae_dir: Vec<PathBuf>,
+        /// Also decode with a released replacement decoder (INT8 ConvRot,
+        /// NVFP4; see `generate --vae-decoder`); repeatable.
+        #[arg(long)]
+        release_decoder: Vec<PathBuf>,
+        /// Also decode with TAEH3 (`taeh3.safetensors`).
+        #[arg(long)]
+        tae: Option<PathBuf>,
     },
     /// Encode text prompts with Qwen3-VL into a gallery (`serve --gallery`, `generate --embeds`).
     Encode {
@@ -384,14 +452,18 @@ enum Cmd {
         #[command(flatten)]
         enc: encoder::EncoderArgs,
     },
-    /// Write the text encoder's language layers as int8 codes (`--encoder-weights
-    /// int8` then reads them instead of quantizing 64 GB of bf16 at every load).
+    /// Write the text encoder's language layers as int8 or int4 codes
+    /// (`--encoder-weights int8 | int4` then reads them instead of quantizing
+    /// 64 GB of bf16 at every load).
     QuantizeEncoder {
         #[arg(long)]
         model_dir: PathBuf,
-        /// Default `<model-dir>/text_encoder_int8`.
+        /// Default `<model-dir>/text_encoder_int8` (`_int4` for int4).
         #[arg(long)]
         out: Option<PathBuf>,
+        /// The tree's format (int8 or int4).
+        #[arg(long, value_enum, default_value_t = encoder::EncoderFormat::Int8)]
+        encoder_weights: encoder::EncoderFormat,
     },
     /// Precompute the AdaLN modulation tables for a variant's timestep ladder.
     AdalnTables {
@@ -404,6 +476,17 @@ enum Cmd {
         /// Extra clean times to include (e.g. the Regen-2K sigmas).
         #[arg(long = "timestep")]
         timesteps: Vec<f32>,
+        /// Check `--out` instead of writing it: the file must be an `adaln/1`
+        /// table for this variant and transformer (the run's `--tables` rules),
+        /// load at the variant's shapes and hold a row for every timestep this
+        /// command would compute. Reads no weights.
+        #[arg(long, default_value_t = false)]
+        check: bool,
+        /// Store the rows as F32 instead of F16 (twice the size): no rounding of
+        /// the computed rows; a run reproduces when its own timestep batch gives
+        /// the same rows (h3-plug4 did, fasth3-qad-v2 did not).
+        #[arg(long, default_value_t = false)]
+        f32: bool,
     },
     /// Write a quantized (and adapter-merged) copy of the DiT.
     Quantize {
@@ -847,6 +930,101 @@ fn open_transformer(r: &Resolved) -> Result<(Box<dyn WeightSource>, bool)> {
     Ok((src_box, with_gate))
 }
 
+/// The clean times `h3 adaln-tables` computes for a variant: the keyframe
+/// clock and 1, every step of the preset's video and audio schedules (PDD's
+/// fused-head plan; for a chunked sampler every clock of `--steps 3 | 4`), and
+/// `extra`. A superset of `pipeline::plan_timesteps`, so one file serves
+/// `generate` and `serve` for every task of its transformer.
+fn table_timesteps(v: &Variant, extra: &[f32]) -> Result<Vec<f32>> {
+    if let Sampler::Sigmas(_) = v.sampler {
+        // `regen2k` adds the Sharp curve branches to its rows and never reads a file.
+        bail!(
+            "{} computes its own AdaLN tables (the Sharp curve branches); there is no table file for it",
+            v.name
+        );
+    }
+    let mut ts: Vec<f32> = vec![h3_core::schedule::KEYFRAME_NOISE_AUG, 1.0];
+    let (vs, as_) = v.schedules()?;
+    for i in 0..vs.steps() {
+        ts.push(vs.timestep(i));
+        ts.push(as_.timestep(i));
+    }
+    if let Sampler::Pdd { indices, .. } = &v.sampler {
+        let p = PddPlan::new(indices, v.shifts)?;
+        let (vp, ap) = p.schedules();
+        for i in 0..vp.steps() {
+            ts.push(vp.timestep(i));
+            ts.push(ap.timestep(i));
+        }
+    }
+    if let Sampler::Chunked { nfe } = v.sampler {
+        // Every nfe the CLI accepts (`--steps 3 | 4`), context clock included.
+        for n in [nfe, 3, 4] {
+            ts.extend(ChunkPlan::new(n, v.shifts)?.clocks());
+        }
+    }
+    ts.extend(extra);
+    ts.sort_by(|a, b| a.total_cmp(b));
+    ts.dedup();
+    Ok(ts)
+}
+
+/// `h3 adaln-tables --check`: whether `path` stands in for the tables this
+/// variant / task / adapters would compute (what `--tables` refuses, the
+/// loader's shapes, a row for every timestep), without reading any weights.
+fn check_tables(r: &Resolved, path: &Path, ts: &[f32]) -> Result<()> {
+    let src = h3_core::weights::SafetensorsDir::open(path)?;
+    let meta = |k: &str| src.metadata(k).unwrap_or_else(|| "absent".into());
+    if meta("h3.format") != "adaln/1" {
+        bail!(
+            "{}: h3.format is {}, not adaln/1",
+            path.display(),
+            meta("h3.format")
+        );
+    }
+    let want_t = transformer_name(&r.transformer);
+    if meta("h3.transformer") != want_t {
+        bail!(
+            "{}: computed from {}, {} {:?} runs {want_t}",
+            path.display(),
+            meta("h3.transformer"),
+            r.variant.name,
+            r.task
+        );
+    }
+    if meta("h3.variant") != r.variant.name {
+        bail!(
+            "{}: computed for {}, not {}",
+            path.display(),
+            meta("h3.variant"),
+            r.variant.name
+        );
+    }
+    let tables = AdalnTables::load(path, &r.variant.config)?;
+    if let Some(t) = ts.iter().find(|t| tables.index_of(**t).is_none()) {
+        bail!("{}: no row for timestep {t}", path.display());
+    }
+    let plan = h3_model::pipeline::plan_timesteps(&sampler_plan(&r.variant)?);
+    if !tables.covers(&plan) {
+        bail!(
+            "{}: lacks a timestep of the {} plan",
+            path.display(),
+            r.variant.name
+        );
+    }
+    println!(
+        "ok {}: {} {:?} {want_t}, {} timesteps ({} rows held), {} blocks, {:.1} MB",
+        path.display(),
+        r.variant.name,
+        r.task,
+        ts.len(),
+        tables.timesteps.len(),
+        tables.blocks.len(),
+        tables.bytes() as f64 / 2e6
+    );
+    Ok(())
+}
+
 fn sampler_plan(v: &Variant) -> Result<SamplerPlan> {
     Ok(match &v.sampler {
         Sampler::Pdd { indices, .. } => SamplerPlan::Pdd(PddPlan::new(indices, v.shifts)?),
@@ -998,6 +1176,9 @@ fn main() -> Result<()> {
             skip_base,
             repeat,
             out_dir,
+            vae_dir,
+            release_decoder,
+            tae,
         } => {
             let a = roundtrip::Args {
                 model_dir,
@@ -1009,6 +1190,9 @@ fn main() -> Result<()> {
                 skip_base,
                 repeat,
                 out_dir,
+                vae_dirs: vae_dir,
+                release_decoders: release_decoder,
+                tae,
             };
             with_backend!(backend, |be| roundtrip::run(&be, &a)?)
         }
@@ -1043,7 +1227,7 @@ fn main() -> Result<()> {
                 };
                 let placement = encoder::choose(
                     &be,
-                    &model_dir,
+                    &enc.text_dir(&model_dir),
                     mode,
                     enc.encoder_weights,
                     prompts.len() > 1,
@@ -1074,32 +1258,15 @@ fn main() -> Result<()> {
             out,
             backend,
             timesteps,
+            check,
+            f32,
         } => {
             let r = model.resolve()?;
+            let ts = table_timesteps(&r.variant, &timesteps)?;
+            if check {
+                return check_tables(&r, &out, &ts);
+            }
             let (src, _) = open_transformer(&r)?;
-            let mut ts: Vec<f32> = vec![h3_core::schedule::KEYFRAME_NOISE_AUG, 1.0];
-            let (vs, as_) = r.variant.schedules()?;
-            for i in 0..vs.steps() {
-                ts.push(vs.timestep(i));
-                ts.push(as_.timestep(i));
-            }
-            if let Sampler::Pdd { indices, .. } = &r.variant.sampler {
-                let p = PddPlan::new(indices, r.variant.shifts)?;
-                let (v, a) = p.schedules();
-                for i in 0..v.steps() {
-                    ts.push(v.timestep(i));
-                    ts.push(a.timestep(i));
-                }
-            }
-            if let Sampler::Chunked { nfe } = r.variant.sampler {
-                // Every nfe the CLI accepts (`--steps 3 | 4`), context clock included.
-                for n in [nfe, 3, 4] {
-                    ts.extend(ChunkPlan::new(n, r.variant.shifts)?.clocks());
-                }
-            }
-            ts.extend(timesteps);
-            ts.sort_by(|a, b| a.total_cmp(b));
-            ts.dedup();
             with_backend!(backend, |be| {
                 let t0 = std::time::Instant::now();
                 // Only the small parts load; the AdaLN weights stream through once.
@@ -1114,7 +1281,11 @@ fn main() -> Result<()> {
                     &r.adapters,
                 )?;
                 let tables = dit.adaln_tables(&be, src.as_ref(), &r.adapters, &ts, None)?;
-                tables.save(&out, &r.variant.name, &transformer_name(&r.transformer))?;
+                if f32 {
+                    tables.save_f32(&out, &r.variant.name, &transformer_name(&r.transformer))?;
+                } else {
+                    tables.save(&out, &r.variant.name, &transformer_name(&r.transformer))?;
+                }
                 println!(
                     "{} timesteps {:?} → {} ({:.1} MB) in {:.1}s",
                     ts.len(),
@@ -1300,12 +1471,20 @@ fn main() -> Result<()> {
             test_input,
             work_dir,
         } => worker::run(test_input, work_dir)?,
-        Cmd::QuantizeEncoder { model_dir, out } => {
-            let out = out.unwrap_or_else(|| model_dir.join("text_encoder_int8"));
+        Cmd::QuantizeEncoder {
+            model_dir,
+            out,
+            encoder_weights,
+        } => {
+            let w = encoder_weights.weights();
+            let Some(name) = w.tree_name() else {
+                anyhow::bail!("quantize-encoder writes int8 or int4, not bf16");
+            };
+            let out = out.unwrap_or_else(|| model_dir.join(format!("text_encoder_{name}")));
             let src = SafetensorsDir::open(&model_dir.join("text_encoder"))?;
             let t0 = std::time::Instant::now();
             let mut total = 0usize;
-            h3_text::write_int8_tree(&src, &Qwen3VlConfig::h3(), &out, &mut |l, b| {
+            h3_text::write_tree(&src, &Qwen3VlConfig::h3(), w, &out, &mut |l, b| {
                 total += b;
                 eprintln!(
                     "layer {l}: {:.2} GB ({:.1}s)",
@@ -1567,11 +1746,11 @@ fn open_conditioner<B: Backend>(
     let tok = tokenizer_path(model_dir)?;
     let t0 = std::time::Instant::now();
     let weights = enc.encoder_weights.weights();
-    let tree = enc.int8_tree(model_dir);
+    let tree = enc.quant_tree(model_dir);
     let c = h3_text::Conditioner::open(
         be,
         &tok,
-        &model_dir.join("text_encoder"),
+        &enc.text_dir(model_dir),
         Qwen3VlConfig::h3(),
         placement,
         weights,
@@ -1598,7 +1777,11 @@ fn encode_text_cached<B: Backend>(
     let cache = match &enc.prompt_cache {
         Some(d) => Some(encoder::PromptCache::new(
             Some(d.clone()),
-            encoder::identity(model_dir, &tokenizer_path(model_dir)?, enc.encoder_weights)?,
+            encoder::identity(
+                &enc.text_dir(model_dir),
+                &tokenizer_path(model_dir)?,
+                enc.encoder_weights,
+            )?,
             text_dim,
         )?),
         None => None,
@@ -1611,7 +1794,13 @@ fn encode_text_cached<B: Backend>(
     if mode == encoder::EncoderMode::None {
         bail!("--encoder none and the prompt is not in the cache");
     }
-    let placement = encoder::choose(be, model_dir, mode, enc.encoder_weights, false)?;
+    let placement = encoder::choose(
+        be,
+        &enc.text_dir(model_dir),
+        mode,
+        enc.encoder_weights,
+        false,
+    )?;
     let p = open_conditioner(be, model_dir, placement, enc, false)?.encode_text(be, prompt)?;
     if let Some(c) = &cache {
         c.put(prompt, &p)?;
@@ -1777,15 +1966,17 @@ fn generate<B: Backend>(
         },
         &r.adapters,
     )?;
+    let vae_src = SafetensorsDir::open(&vae_dir)?;
     let mut vae = VideoVae::load_with(
         be,
         vae_cfg,
-        &SafetensorsDir::open(&vae_dir)?,
+        &vae_src,
         need_encoder,
-        !preview && attn.fast_vae.is_none(),
+        attn.own_decoder(preview),
         attn.decoder_weights,
     )?;
     attn.attach_fast_vae(be, &mut vae, preview)?;
+    attn.attach_release_decoder(be, &mut vae, &vae_src, preview)?;
     let audio_vae = AudioVae::load(
         be,
         AudioVaeConfig::h3(),
@@ -1892,7 +2083,13 @@ fn generate<B: Backend>(
         }
         (Some(p), _) => {
             let mode = enc.encoder.unwrap_or(encoder::EncoderMode::Auto);
-            let placement = encoder::choose(be, model_dir, mode, enc.encoder_weights, false)?;
+            let placement = encoder::choose(
+                be,
+                &enc.text_dir(model_dir),
+                mode,
+                enc.encoder_weights,
+                false,
+            )?;
             let cond = open_conditioner(be, model_dir, placement, enc, need_encoder)?;
             if !presented.is_empty() {
                 cond.encode_ref2va(be, p, &presented)?
@@ -2055,15 +2252,17 @@ fn regen2k<B: Backend>(
     // FastVideo's pipeline decodes with the base model's VAE (36-block
     // full-attention decoder); `--fast-vae` takes the release's `vae_fast/`
     // Sol decoder instead (`fast_vae.rs`).
+    let vae_src = SafetensorsDir::open(&model_dir.join("vae"))?;
     let mut vae = VideoVae::load_with(
         be,
         VideoVaeConfig::h3(),
-        &SafetensorsDir::open(&model_dir.join("vae"))?,
+        &vae_src,
         true,
-        attn.fast_vae.is_none(),
+        attn.own_decoder(false),
         attn.decoder_weights,
     )?;
     attn.attach_fast_vae(be, &mut vae, false)?;
+    attn.attach_release_decoder(be, &mut vae, &vae_src, false)?;
     let audio_vae = AudioVae::load(
         be,
         AudioVaeConfig::h3(),
@@ -2154,6 +2353,27 @@ fn regen2k<B: Backend>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `h3 adaln-tables` writes, and `--check` asks for, a row for every
+    /// timestep `generate` and `serve` look up: the plan's, for every preset.
+    #[test]
+    fn table_timesteps_cover_every_plan() {
+        for v in Variant::all() {
+            if let Sampler::Sigmas(_) = v.sampler {
+                assert!(table_timesteps(&v, &[]).is_err(), "{}", v.name);
+                continue;
+            }
+            let ts = table_timesteps(&v, &[]).unwrap();
+            let plan = h3_model::pipeline::plan_timesteps(&sampler_plan(&v).unwrap());
+            for t in plan {
+                assert!(
+                    ts.contains(&t),
+                    "{}: plan timestep {t} not in {ts:?}",
+                    v.name
+                );
+            }
+        }
+    }
 
     /// clap's own consistency check over every subcommand: a flattened group
     /// gaining a flag another field already had (`bench --steps`) made every

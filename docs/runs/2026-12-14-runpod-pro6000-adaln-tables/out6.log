@@ -1,0 +1,6 @@
+h3-bin32 a888d908f6c6c2df
+t32 fasth3-qad-v2 exit 0 76239 ms: 18 timesteps […] → /root/tables32/fasth3-qad-v2.adaln.safetensors (174.6 MB) in 63.0s
+ok /root/tables32/fasth3-qad-v2.adaln.safetensors: fasth3-qad-v2 T2va transformer, 18 timesteps (18 rows held), 50 blocks, 174.6 MB
+t32 h3-plug4 exit 0 190063 ms: 9 timesteps […] → /root/tables32/h3-plug4.adaln.safetensors (87.3 MB) in 176.5s
+ok /root/tables32/h3-plug4.adaln.safetensors: h3-plug4 T2va transformer, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+

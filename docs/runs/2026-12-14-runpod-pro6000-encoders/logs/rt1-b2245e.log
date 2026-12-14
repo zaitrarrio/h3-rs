@@ -1,0 +1,4 @@
+vae load 0.5s
+encode 124 frames 1344x768 -> latents 37x48x84 in 49.42s
+fast vae load 5.4s
+decoder fast: 124 frames 1344x768 in 3.14 s; vs input 32.53 dB; 5.66 GB more device memory in use than before the first

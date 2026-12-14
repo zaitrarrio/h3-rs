@@ -10,6 +10,7 @@ sandbox, so this is the path `rp.py create` cannot take there.
                 boot then fetches the H3_R2 trees from R2 (make_boot.py)
       START_FILE  the boot command (make_boot.py's output)
       DISK_GB   container disk (default 300); TRIES (default 90, one a minute)
+    H3_POD_MIN_RAM_GB  only machines with at least this much host RAM
 
 Prints `POD <id> <$/h> <gpu>` and exits 0, or exits 1 after TRIES.
 
@@ -33,6 +34,10 @@ start = open(start_file).read().strip()
 s = json.dumps
 volume = f'networkVolumeId: {s(vol)}, volumeMountPath: "/workspace",' if vol != "-" else ""
 where = f"dataCenterId: {s(dc)}," if dc != "-" else ""
+# H3_POD_MIN_RAM_GB: only machines with at least this much host RAM (a streamed
+# bf16 DiT is page-locked on the host whole).
+if os.environ.get("H3_POD_MIN_RAM_GB"):
+    where += f" minMemoryInGb: {int(os.environ['H3_POD_MIN_RAM_GB'])},"
 q = f"""mutation {{ podFindAndDeployOnDemand(input: {{
   cloudType: SECURE, gpuCount: 1, gpuTypeId: {s(gpu)}, {where}
   name: {s(name)}, imageName: "nvidia/cuda:12.8.1-runtime-ubuntu24.04",

@@ -1,0 +1,12 @@
+binaries ok
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 595.112.07, 600.00 W, 2430 MHz, 97887 MiB
+check exit 0 13 s
+all 259 checks pass (tolerance 3e-2)
+probe exit 1 15 s
+106 /root/res/gpu-probe.log
+vsa seed3 tile64 d128 bf16-qk no-gate                rel 4.20e-3  ok
+vsa seed3 tile64 d128 bf16-qk qk8 no-gate            rel 2.73e-3  ok
+Error: 8 of 283 checks failed (tolerance 3e-2)
+packed
+exit 0
+

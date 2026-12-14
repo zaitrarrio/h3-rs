@@ -1,0 +1,143 @@
+/root/cmd.sh: line 2: <redacted> command not found
+/root/cmd.sh: line 2: <redacted> command not found
+/root/cmd.sh: line 2: <redacted> command not found
+/root/cmd.sh: line 2: <redacted> command not found
+/root/cmd.sh: line 2: <redacted> command not found
+/root/cmd.sh: line 2: /root/common.sh: No such file or directory
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 595.112.07, 600.00 W, 2430 MHz, 97887 MiB
+               total        used        free      shared  buff/cache   available
+Mem:             755         198         122          16         454         556
+256
+Filesystem                Size  Used Avail Use% Mounted on
+overlay                   750G  269G  482G  36% /
+mfs#euro.runpod.net:9421  2.3P  1.8P  500T  79% /workspace
+python3 ok
+weights 0.3.0
+/root/cmd.sh: line 7: <redacted> command not found
+/root/cmd.sh: line 7: <redacted> command not found
+/root/cmd.sh: line 7: <redacted> command not found
+/root/cmd.sh: line 7: <redacted> command not found
+/root/cmd.sh: line 7: <redacted> command not found
+/root/cmd.sh: line 8: <redacted> command not found
+/root/cmd.sh: line 8: <redacted> command not found
+/root/cmd.sh: line 8: <redacted> command not found
+/root/cmd.sh: line 8: <redacted> command not found
+/root/cmd.sh: line 8: <redacted> command not found
+== volume trees (size, complete marker, revision)
+6.4G     FastH3-4-step-Preview-v1-LoRA                                rev=f509e629374cac104e7f62daecce6d1488a3041d
+16G      agentic-longlive-planner-qwen3-8b                            rev=2c19a33b980bbe694dde63d00f633d497b347f22
+236M     auxiliary/lpips                                              rev=eu-20261011
+127M     auxiliary/tae                                                rev=eu-20261011
+52G      fasth3-4step-vsa-nvfp4                                       rev=d7adcabeb19a81bb79cf9c4a04f5e366f1f2e90a
+66G      fasth3-omni-8step-v1                                         rev=main-20261112
+12G      fasth3-trim-8step-nvfp4.broken-2026-12-03                    rev=f66c13dc17391dd4da99242a407918b92bf7d5fc
+41G      fasth3-trim-8step                                            rev=9edcb6511d5ff8dd1579e8eec8afee77e098b8d8
+52G      fasth3-v2-nvfp4                                              rev=0aa5247ba4a5d3f9f4fdb99536d8cf55bdc5e2f0
+28G      fastwan21-1.3b                                               rev=25e7ed7f41fd8ce2fdd108688c65e8caf0ce3aef
+23G      fastwan22-ti2v-5b                                            rev=3e187042a324f6f5fb68fd22110a78725253de8f
+24G      h3-8step-mxfp8                                               rev=3da2ddfe1954d9cda4c05b643dc0f26007a655c5-
+138G     h3-8step                                                     rev=3da2ddfe1954d9cda4c05b643dc0f26007a655c5
+206G     h3-base                                                      rev=42ed227ee7df40d41602854ae760620d6eb651fe
+25G      h3-base/text_encoder_fp8                                     rev=eu-20261011
+26G      h3-base/transformer_prequant_4step-vsa_mxfp8                 rev=eu-20261011
+22G      h3-base/transformer_prequant_sol-h3_mxfp8                    rev=eu-20261011
+65G      h3-ref2va                                                    rev=eu-20261011
+374M     h3-to-ltx                                                    rev=1792c42689a0f22de880eaf57a187c6a373a636d
+746M     h3-turbo-loras/larry                                         rev=43a74557ac3f6539db8e0f2a959d03feb7a81480
+1.3G     h3-turbo-loras/lightx2v-v0.1                                 rev=3ec17a324ced54151364f24f8b5fb6bf7e26414f
+1.3G     h3-turbo-loras/lightx2v                                      rev=3ec17a324ced54151364f24f8b5fb6bf7e26414f
+62G      longlive-h3                                                  rev=73faf0f2f78e2a411ceb0ac79a6bbee15099bb88
+2.6G     longlive-plug/minimax-h3-cfg                                 rev=de1f4e8c7310917a7bf0417ff041abb8bb7b0927
+2.3G     longlive-plug/wan21-t2v-14b-cfg                              rev=32b8aa3d1db3d178a9c82f3731cc917a34fb7693
+1.2G     longlive-plug/wan21-t2v-14b-few-step                         rev=f125af0533b94e2cee0163a7a42bb736d59a1d37
+18G      longlive-rs                                                  rev=longlive-rs-564d3ef-20261206
+13G      longlive2-5b-nvfp4-s2                                        rev=9ab6c9c70db97e1994d87bca3b8c4ed31e5b62e2
+13G      longlive2-5b-nvfp4-s4                                        rev=427ffb75f0a3ae82714cd4b3aaa7463839da38a7
+36G      ltx25-dev                                                    rev=426936f8b22dc28e4def61e515478b0b7e4a53cc
+1.3G     ltx25-ic-lora-ingredients                                    rev=12040e4091ac2008d3906a594e31a7fb1ab9d546
+117G     ltx25                                                        rev=426936f8b22dc28e4def61e515478b0b7e4a53cc
+20G      open-h3-regenerate-2k                                        rev=main-20261112
+5.2G     pika-h3-flex                                                 rev=main-20261112
+766M     qwen3-8b-eagle3                                              rev=2a1059d51f622b8cad7d7d72840153ffea5488a0
+35G      qwen3.6-35b-a3b-fp8                                          rev=c653bba46dfa06e9658dcc0b0dc87fe4685f14a2
+27G      sfwan21-1.3b                                                 rev=4b44356635ae5e927ca552a220f768022be76004
+663M     upscaler                                                     rev=3f941d5d182014dd5c0a5e16330420ee2d4aa0c6
+821M     vdn-h3-dmd-250-turbo                                         rev=2ce18deb1d1c6b115d6bb3732f3750fdbac95173
+4.4G     vdn-h3-stage-b-2000                                          rev=2ce18deb1d1c6b115d6bb3732f3750fdbac95173
+75G      wan21-t2v-14b                                                rev=38ec498cb3208fb688890f8cc7e94ede2cbd7f68
+32G      wan22-ti2v-5b                                                rev=b8fff7315c768468a5333511427288870b2e9635
+== top-level entries without .complete
+364M     auxiliary/ [lpips tae ]
+12G      fasth3-trim-8step-nvfp4-comfy/ [.fv-source diffusion_models ]
+12G      fasth3-trim-8step-nvfp4/ [fastvideo_inference.json model_index.json transformer ]
+66G      fasth3-v1-bf16/ [fastvideo_inference.json transformer ]
+2.7G     fastwan-public/ [realesr-animevideov3.safetensors realesr-animevideov3.safetensors.fv-source self-forcing-1.3b-f16.safetensors self-forcing-1.3b-f16.safetensors.fv-source ]
+2.8G     h3-turbo-fl2v/ [minimax_h3_fl2v_turbo_4step_v1.0_768p_bf16.safetensors minimax_h3_fl2v_turbo_4step_v1.0_768p_bf16.safetensors.fv-source minimax_h3_fl2v_turbo_8step_v1.2_768p_bf16.safetensors minimax_h3_fl2v_turbo_8step_v1.2_768p_bf16.safetensors.fv-source ]
+3.4G     h3-turbo-loras/ [larry lightx2v lightx2v-v0.1 ]
+6.1G     longlive-plug/ [minimax-h3-cfg wan21-t2v-14b-cfg wan21-t2v-14b-few-step ]
+29G      ltx25-int4/ [audio_vae connectors model_index.json sha256.txt text_encoder_int8 tokenizer transformer vae vocoder ]
+37G      ltx25-int8/ [audio_vae connectors model_index.json sha256.txt text_encoder_int8 tokenizer transformer vae vocoder ]
+== /workspace top
+total 10812
+drwxrwxrwx  7 root root 4000132 Dec  3 16:11 .
+drwxr-xr-x  1 root root     164 Dec 14 19:52 ..
+drwxrwxrwx  2 root root   23500 Oct 28 22:02 fv-libs
+drwxrwxrwx  3 root root   45100 Oct 24 01:06 gpucheck-out
+drwxrwxrwx  6 root root 3000489 Nov 14 23:37 h3-rs
+drwxrwxrwx  2 root root       1 Dec  3 16:11 ltx-rs
+drwxrwxrwx 43 root root 4000131 Dec 11 06:18 weights
+26K	/workspace/fv-libs
+46K	/workspace/gpucheck-out
+5.0G	/workspace/h3-rs
+512	/workspace/ltx-rs
+1.4T	/workspace/weights
+== h3-rs dirs
+3000489 /workspace/h3-rs
+2019230 /workspace/h3-rs/assets
+32800 /workspace/h3-rs/assets/adaln_t_table.bin
+1865499 /workspace/h3-rs/assets/first.png
+5959746 /workspace/h3-rs/assets/fox.mp4
+191988517 /workspace/h3-rs/assets/fox.y4m
+1795589 /workspace/h3-rs/assets/last.png
+26600 /workspace/h3-rs/h3
+36 /workspace/h3-rs/h3/audio_vae
+43 /workspace/h3-rs/h3/model_index.json
+39 /workspace/h3-rs/h3/text_encoder
+36 /workspace/h3-rs/h3/tokenizer
+38 /workspace/h3-rs/h3/transformer
+44 /workspace/h3-rs/h3/transformer_ref
+30 /workspace/h3-rs/h3/vae
+3000273 /workspace/h3-rs/plug4
+2767268856 /workspace/h3-rs/plug4/generator_lora.safetensors
+87288980 /workspace/h3-rs/plug4/plug4-ref.tables
+87288980 /workspace/h3-rs/plug4/plug4.tables
+7665 /workspace/h3-rs/plug4/provenance.json
+3000196 /workspace/h3-rs/tables
+960136844 /workspace/h3-rs/tables/base.tables
+494618052 /workspace/h3-rs/tables/base25.tables
+164875540 /workspace/h3-rs/tables/omni.tables
+126082292 /workspace/h3-rs/tables/pika.tables
+96987336 /workspace/h3-rs/tables/v1-vsa.tables
+96987336 /workspace/h3-rs/tables/v1.tables
+174573856 /workspace/h3-rs/tables/v2.tables
+== old tables
+87288980 /workspace/h3-rs/plug4/plug4-ref.tables /root/cmd.sh: line 17: tmeta: command not found
+87288980 /workspace/h3-rs/plug4/plug4.tables /root/cmd.sh: line 17: tmeta: command not found
+494618052 /workspace/h3-rs/tables/base25.tables /root/cmd.sh: line 17: tmeta: command not found
+96987336 /workspace/h3-rs/tables/v1-vsa.tables /root/cmd.sh: line 17: tmeta: command not found
+96987336 /workspace/h3-rs/tables/v1.tables /root/cmd.sh: line 17: tmeta: command not found
+164875540 /workspace/h3-rs/tables/omni.tables /root/cmd.sh: line 17: tmeta: command not found
+174573856 /workspace/h3-rs/tables/v2.tables /root/cmd.sh: line 17: tmeta: command not found
+960136844 /workspace/h3-rs/tables/base.tables /root/cmd.sh: line 17: tmeta: command not found
+126082292 /workspace/h3-rs/tables/pika.tables /root/cmd.sh: line 17: tmeta: command not found
+== catalog volume paths (longlive-studio)
+/root/cmd.sh: line 18: /root/catalog-volume.txt: No such file or directory
+/root/cmd.sh: line 18: /root/catalog-volume.txt: No such file or directory
+1.4T	/workspace
+Filesystem                Size  Used Avail Use% Mounted on
+mfs#euro.runpod.net:9421  2.3P  1.8P  500T  79% /workspace
+Caused by:
+    No such file or directory (os error 2)
+fetch exit 1 0s
+exit 0
+

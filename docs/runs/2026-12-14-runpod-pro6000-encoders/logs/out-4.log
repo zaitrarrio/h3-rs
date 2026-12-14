@@ -1,0 +1,80 @@
+=== rt-all
+rt-all exit 0 wall 166957 ms peak 8313 MiB
+vae load 8.0s
+base decode 0: 124 frames in 8.71s
+base decode 1: 124 frames in 8.56s
+decoder released: 124 frames 1344x768 in  s; vs input 33.90 dB; vs released 200.00 dB
+wrote /root/res/rt/released.y4m
+/w/fasth3-trim-8step/vae load 6.9s
+decoder dense-fasth3-trim-8step-vae-26l: 124 frames 1344x768 in 6.77 / 6.70 s; vs input 34.34 dB; vs released 41.53 dB; 0.00 GB more device memory in use than before the first
+wrote /root/res/rt/dense-fasth3-trim-8step-vae-26l.y4m
+/w/fasth3-trim-8step/vae/minimax_h3_video_vae_int8_convrot.safetensors (int8-convrot, 26 blocks) load 0.9s
+decoder int8-convrot-26l: 124 frames 1344x768 in 8.27 / 8.34 s; vs input 34.34 dB; vs released 41.51 dB; 0.00 GB more device memory in use than before the first
+wrote /root/res/rt/int8-convrot-26l.y4m
+/w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4/decoder-nvfp4.safetensors (nvfp4, 36 blocks) load 1.5s
+decoder nvfp4-36l: 124 frames 1344x768 in 5.72 / 5.84 s; vs input 33.71 dB; vs released 41.83 dB; 0.00 GB more device memory in use than before the first
+wrote /root/res/rt/nvfp4-36l.y4m
+/w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4_fast/decoder-nvfp4.safetensors (nvfp4, 8 blocks) load 0.2s
+decoder nvfp4-8l: 124 frames 1344x768 in 2.37 / 2.80 s; vs input 30.39 dB; vs released 30.98 dB; 0.00 GB more device memory in use than before the first
+wrote /root/res/rt/nvfp4-8l.y4m
+fast vae load 6.2s
+decoder fast: 124 frames 1344x768 in 3.14 / 3.57 s; vs input 32.53 dB; vs released 35.21 dB; 2.41 GB more device memory in use than before the first
+wrote /root/res/rt/fast.y4m
+decoder taeh3: 124 frames 1344x768 in 2.01 / 2.30 s; vs input 27.15 dB; vs released 27.36 dB; 2.41 GB more device memory in use than before the first
+wrote /root/res/rt/taeh3.y4m
+base vs input: 33.90 dB
+decoder released: 124 frames 1344x768 in  s; vs input 33.90 dB; vs released 200.00 dB
+decoder dense-fasth3-trim-8step-vae-26l: 124 frames 1344x768 in 6.77 / 6.70 s; vs input 34.34 dB; vs released 41.53 dB; 0.00 GB more device memory in use than before the first
+decoder int8-convrot-26l: 124 frames 1344x768 in 8.27 / 8.34 s; vs input 34.34 dB; vs released 41.51 dB; 0.00 GB more device memory in use than before the first
+decoder nvfp4-36l: 124 frames 1344x768 in 5.72 / 5.84 s; vs input 33.71 dB; vs released 41.83 dB; 0.00 GB more device memory in use than before the first
+decoder nvfp4-8l: 124 frames 1344x768 in 2.37 / 2.80 s; vs input 30.39 dB; vs released 30.98 dB; 0.00 GB more device memory in use than before the first
+decoder fast: 124 frames 1344x768 in 3.14 / 3.57 s; vs input 32.53 dB; vs released 35.21 dB; 2.41 GB more device memory in use than before the first
+decoder taeh3: 124 frames 1344x768 in 2.01 / 2.30 s; vs input 27.15 dB; vs released 27.36 dB; 2.41 GB more device memory in use than before the first
+total 2624868
+drwx------ 2 root root      4096 Dec 14 21:12 .
+drwx------ 3 root root      4096 Dec 14 21:09 ..
+-rw------- 1 root root 383976225 Dec 14 21:11 dense-fasth3-trim-8step-vae-26l.y4m
+-rw------- 1 root root 383976225 Dec 14 21:12 fast.y4m
+-rw------- 1 root root 383976225 Dec 14 21:11 int8-convrot-26l.y4m
+-rw------- 1 root root 383976225 Dec 14 21:12 nvfp4-36l.y4m
+-rw------- 1 root root 383976225 Dec 14 21:12 nvfp4-8l.y4m
+-rw------- 1 root root 383976225 Dec 14 21:11 released.y4m
+-rw------- 1 root root 383976225 Dec 14 21:12 taeh3.y4m
+--- --vae-dir /w/fasth3-trim-8step/vae
+=== rt1-091bf2
+rt1-091bf2 exit 0 wall 65496 ms peak 4597 MiB
+vae load 0.5s
+/w/fasth3-trim-8step/vae load 6.0s
+decoder dense-fasth3-trim-8step-vae-26l: 124 frames 1344x768 in 6.29 s; vs input 34.34 dB; 2.12 GB more device memory in use than before the first
+--- --release-decoder /w/fasth3-trim-8step/vae/minimax_h3_video_vae_int8_convrot.safetensors
+=== rt1-d9f6e0
+rt1-d9f6e0 exit 0 wall 61706 ms peak 3029 MiB
+vae load 0.4s
+/w/fasth3-trim-8step/vae/minimax_h3_video_vae_int8_convrot.safetensors (int8-convrot, 26 blocks) load 0.8s
+decoder int8-convrot-26l: 124 frames 1344x768 in 7.98 s; vs input 34.34 dB; 0.62 GB more device memory in use than before the first
+--- --release-decoder /w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4/decoder-nvfp4.safetensors
+=== rt1-39893e
+rt1-39893e exit 0 wall 60192 ms peak 2948 MiB
+vae load 0.5s
+/w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4/decoder-nvfp4.safetensors (nvfp4, 36 blocks) load 1.5s
+decoder nvfp4-36l: 124 frames 1344x768 in 5.56 s; vs input 33.71 dB; 0.22 GB more device memory in use than before the first
+--- --release-decoder /w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4_fast/decoder-nvfp4.safetensors
+=== rt1-273f9d
+rt1-273f9d exit 0 wall 55535 ms peak 2389 MiB
+vae load 0.5s
+/w/fasth3-vae-decoder-nvfp4/vae_decoder_nvfp4_fast/decoder-nvfp4.safetensors (nvfp4, 8 blocks) load 0.2s
+decoder nvfp4-8l: 124 frames 1344x768 in 2.53 s; vs input 30.39 dB; 0.00 GB more device memory in use than before the first
+--- --fast-vae /w/open-h3-regenerate-2k/vae_fast/fast_h3_vae_noncausal_24l.safetensors
+=== rt1-b2245e
+rt1-b2245e exit 0 wall 61299 ms peak 8181 MiB
+vae load 0.5s
+fast vae load 5.4s
+decoder fast: 124 frames 1344x768 in 3.14 s; vs input 32.53 dB; 5.66 GB more device memory in use than before the first
+--- --tae /w/auxiliary/tae/taeh3.safetensors
+=== rt1-34335a
+rt1-34335a exit 0 wall 54646 ms peak 2389 MiB
+vae load 0.5s
+decoder taeh3: 124 frames 1344x768 in 1.85 s; vs input 27.15 dB; 0.00 GB more device memory in use than before the first
+packed 20118691 bytes
+exit 0
+

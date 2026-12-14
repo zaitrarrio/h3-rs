@@ -1,0 +1,49 @@
+diff --git a/crates/h3-model/src/check.rs b/crates/h3-model/src/check.rs
+index a86f9e7..6fea8d3 100644
+--- a/crates/h3-model/src/check.rs
++++ b/crates/h3-model/src/check.rs
+@@ -1049,6 +1049,44 @@ fn vsa_sweep<B: Backend>(p: &mut Pair<'_, B>) {
+             let spec = VsaSpec::new(&vsa_segments(tile == 64 && d >= 64), tile, 2, d);
+             let n = spec.plan.seq * 2 * d;
+             let (q, k, v, g) = (rng.normal(n), rng.normal(n), rng.normal(n), rng.normal(n));
++            if seed == REPLAY {
++                // PROBE (not committed): the f32 draws as the main cases had
++                // them, against the f32 oracle and against the oracle on the
++                // bf16-rounded Q / K (zero slack).
++                let ksh: Vec<f32> = k
++                    .iter()
++                    .enumerate()
++                    .map(|(i, x)| if i % d == 1 { x + 3.0 } else { *x })
++                    .collect();
++                let spec8 = spec.clone().with_qk8(true);
++                for gated in [true, false] {
++                    let gate = gated.then_some(&g[..]);
++                    let tag = if gated { "gate" } else { "no-gate" };
++                    p.op(format!("PROBE replay tile{tile} d{d} f32-qk {tag}"), |r| {
++                        r.vsa(&q, &k, &v, gate, &spec)
++                    });
++                    p.op(format!("PROBE replay tile{tile} d{d} f32-qk qk8 {tag}"), |r| {
++                        r.vsa(&q, &ksh, &v, gate, &spec8)
++                    });
++                    let (qb, kb, kshb) = (bf16_all(&q), bf16_all(&k), bf16_all(&ksh));
++                    let mut want = vec![0f32; n];
++                    h3_cpu::vsa_reference(&qb, &kb, &v, gate, &spec, &mut want);
++                    p.op_slack(
++                        format!("PROBE replay tile{tile} d{d} f32-qk vs bf16-qk oracle {tag}"),
++                        |r| r.vsa(&q, &k, &v, gate, &spec),
++                        want,
++                        vec![0f32; n],
++                    );
++                    let mut want = vec![0f32; n];
++                    h3_cpu::vsa_reference(&qb, &kshb, &v, gate, &spec8, &mut want);
++                    p.op_slack(
++                        format!("PROBE replay tile{tile} d{d} f32-qk qk8 vs bf16-qk oracle {tag}"),
++                        |r| r.vsa(&q, &ksh, &v, gate, &spec8),
++                        want,
++                        vec![0f32; n],
++                    );
++                }
++            }
+             let (q, kb) = (bf16_all(&q), bf16_all(&k));
+             let kshift: Vec<f32> = bf16_all(
+                 &k.iter()
