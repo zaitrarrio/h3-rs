@@ -410,6 +410,10 @@ enum Cmd {
         /// command would compute. Reads no weights.
         #[arg(long, default_value_t = false)]
         check: bool,
+        /// Store the rows as F32 instead of F16: a run reading the file then
+        /// uses the values it would have computed, bit for bit (twice the size).
+        #[arg(long, default_value_t = false)]
+        f32: bool,
     },
     /// Write a quantized (and adapter-merged) copy of the DiT.
     Quantize {
@@ -1176,6 +1180,7 @@ fn main() -> Result<()> {
             backend,
             timesteps,
             check,
+            f32,
         } => {
             let r = model.resolve()?;
             let ts = table_timesteps(&r.variant, &timesteps)?;
@@ -1197,7 +1202,11 @@ fn main() -> Result<()> {
                     &r.adapters,
                 )?;
                 let tables = dit.adaln_tables(&be, src.as_ref(), &r.adapters, &ts, None)?;
-                tables.save(&out, &r.variant.name, &transformer_name(&r.transformer))?;
+                if f32 {
+                    tables.save_f32(&out, &r.variant.name, &transformer_name(&r.transformer))?;
+                } else {
+                    tables.save(&out, &r.variant.name, &transformer_name(&r.transformer))?;
+                }
                 println!(
                     "{} timesteps {:?} → {} ({:.1} MB) in {:.1}s",
                     ts.len(),

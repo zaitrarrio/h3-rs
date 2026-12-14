@@ -248,6 +248,23 @@ impl AdalnTables {
         transformer: &str,
         recipe: Option<&str>,
     ) -> Result<()> {
+        self.write(path, variant, transformer, recipe, true)
+    }
+
+    /// `save` keeping every value F32: the rows the run would compute, bit for
+    /// bit (an F16 file rounds them, and a run reading it is not the same run).
+    pub fn save_f32(&self, path: &std::path::Path, variant: &str, transformer: &str) -> Result<()> {
+        self.write(path, variant, transformer, None, false)
+    }
+
+    fn write(
+        &self,
+        path: &std::path::Path,
+        variant: &str,
+        transformer: &str,
+        recipe: Option<&str>,
+        f16: bool,
+    ) -> Result<()> {
         use h3_core::export::{Tensor, f16_bytes, f32_bytes};
         use safetensors::Dtype;
         let u = self.timesteps.len();
@@ -258,7 +275,7 @@ impl AdalnTables {
             f32_bytes(&self.timesteps),
         )];
         let put = |name: String, v: &[f32], cols: usize| -> Tensor {
-            if v.iter().all(|x| x.is_finite() && x.abs() <= 65504.0) {
+            if f16 && v.iter().all(|x| x.is_finite() && x.abs() <= 65504.0) {
                 (name, Dtype::F16, vec![u, cols], f16_bytes(v))
             } else {
                 (name, Dtype::F32, vec![u, cols], f32_bytes(v))
@@ -1697,5 +1714,35 @@ mod tests {
                 }
             ]
         );
+    }
+
+    /// An F16 file rounds the rows; `save_f32` keeps them bit for bit.
+    #[test]
+    fn f32_tables_read_back_exactly() {
+        let cfg = H3Config::tiny();
+        let (u, d) = (3, cfg.hidden);
+        let mods = H3Config::MOD_SLOTS * H3Config::MODALITIES * d;
+        let val = |i: usize| 1.0 + (i as f32) * 1.0e-4 + 1.0 / 3.0;
+        let t = AdalnTables {
+            timesteps: vec![1.0, 0.5, 0.25],
+            blocks: (0..cfg.layers)
+                .map(|b| (0..u * mods).map(|i| val(i + b)).collect())
+                .collect(),
+            head: (0..u * 2 * d).map(val).collect(),
+            d,
+        };
+        let dir = std::env::temp_dir().join(format!("h3-tables-f32-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.safetensors"), dir.join("b.safetensors"));
+        t.save_f32(&a, "v", "transformer").unwrap();
+        t.save(&b, "v", "transformer").unwrap();
+        let (ra, rb) = (
+            AdalnTables::load(&a, &cfg).unwrap(),
+            AdalnTables::load(&b, &cfg).unwrap(),
+        );
+        assert_eq!(ra.blocks, t.blocks);
+        assert_eq!(ra.head, t.head);
+        assert_ne!(rb.blocks, t.blocks, "F16 rounds these values");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
