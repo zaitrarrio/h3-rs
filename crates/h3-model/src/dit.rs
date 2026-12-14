@@ -251,8 +251,10 @@ impl AdalnTables {
         self.write(path, variant, transformer, recipe, true)
     }
 
-    /// `save` keeping every value F32: the rows the run would compute, bit for
-    /// bit (an F16 file rounds them, and a run reading it is not the same run).
+    /// `save` keeping every value F32, as computed (an F16 file rounds them,
+    /// and a run reading it is not the same run). A run reproduces only when
+    /// its own batch of timesteps gives the same rows: h3-plug4 did, fasth3-qad-v2
+    /// did not (docs/runs/2026-12-14-runpod-pro6000-adaln-tables).
     pub fn save_f32(&self, path: &std::path::Path, variant: &str, transformer: &str) -> Result<()> {
         self.write(path, variant, transformer, None, false)
     }

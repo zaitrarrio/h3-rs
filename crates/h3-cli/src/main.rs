@@ -410,8 +410,9 @@ enum Cmd {
         /// command would compute. Reads no weights.
         #[arg(long, default_value_t = false)]
         check: bool,
-        /// Store the rows as F32 instead of F16: a run reading the file then
-        /// uses the values it would have computed, bit for bit (twice the size).
+        /// Store the rows as F32 instead of F16 (twice the size): no rounding of
+        /// the computed rows; a run reproduces when its own timestep batch gives
+        /// the same rows (h3-plug4 did, fasth3-qad-v2 did not).
         #[arg(long, default_value_t = false)]
         f32: bool,
     },
