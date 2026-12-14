@@ -1185,20 +1185,22 @@ fn ops<B: Backend>(p: &mut Pair<'_, B>, rng: &mut Rng) {
     // W4A4 under the release's fixed activation scales (`Nvfp4::act_scale`:
     // the unit one of the attention linears, a calibrated one of the FFN's).
     // The first shape's parts start at 128-row tiles (one FP4 GEMM per part
-    // on CUDA), the second's do not (the emulation path).
+    // on CUDA), the second's do not (the emulation path). Their own draws, so
+    // the cases after them keep the inputs they had.
+    let mut nr = Rng::new(1183);
     for &(m, k, parts, act) in &[
         (200usize, 256usize, &[128usize, 128, 64][..], Act::GeluTanh),
         (37, 64, &[64, 32][..], Act::None),
     ] {
         let n: usize = parts.iter().sum();
-        let x = rng.normal((m + 3) * k);
-        let b = rng.normal(n);
+        let x = nr.normal((m + 3) * k);
+        let b = nr.normal(n);
         let qs: Vec<Nvfp4> = parts
             .iter()
             .zip([1.0f32, 0.25, 2.0])
             .map(|(&r, alpha)| Nvfp4 {
                 alpha,
-                ..synth_nvfp4(&rng.uniform(r * k, 0.2), r, k)
+                ..synth_nvfp4(&nr.uniform(r * k, 0.2), r, k)
             })
             .collect();
         let fused = Nvfp4::concat(qs).expect("same layout");

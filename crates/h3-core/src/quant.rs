@@ -242,16 +242,22 @@ impl Fp8Row {
         }
     }
 
+    /// `e4m3 · scale` per row (a 256-entry table, rows in parallel: the
+    /// Omni's 51 GB of codes are expanded at every load).
     pub fn dequantize(&self) -> Vec<f32> {
-        let mut out = Vec::with_capacity(self.rows * self.cols);
-        for r in 0..self.rows {
-            let s = self.scales[r];
-            out.extend(
-                self.codes[r * self.cols..(r + 1) * self.cols]
-                    .iter()
-                    .map(|&c| e4m3_decode(c) * s),
-            );
+        let lut: Vec<f32> = (0..=255u8).map(e4m3_decode).collect();
+        let mut out = vec![0f32; self.rows * self.cols];
+        if self.cols == 0 {
+            return out;
         }
+        out.par_chunks_mut(self.cols)
+            .zip(self.codes.par_chunks(self.cols))
+            .zip(self.scales.par_iter())
+            .for_each(|((o, c), &s)| {
+                for (o, &c) in o.iter_mut().zip(c) {
+                    *o = lut[c as usize] * s;
+                }
+            });
         out
     }
 

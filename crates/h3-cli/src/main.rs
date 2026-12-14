@@ -75,7 +75,7 @@ enum AttnKind {
 
 #[derive(clap::Args, Clone)]
 struct ModelArgs {
-    /// Which release: h3 | h3-plug4 | fasth3-v1 | fasth3-v2 | fasth3-trim | fasth3-omni | pika-flex | regen-2k | longlive-h3.
+    /// Which release: h3 | h3-plug4 | fasth3-v1 | fasth3-v2 | fasth3-trim | fasth3-trim-bf16 | fasth3-trim-fp8 | fasth3-qad-v2 | fasth3-omni | fasth3-omni-fp8 | fasth3-omni-nvfp4 | pika-flex | regen-2k | longlive-h3.
     #[arg(long, default_value = "fasth3-v2")]
     variant: String,
     /// t2va | fl2va | ref2va (default: the variant's first task).
