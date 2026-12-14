@@ -821,7 +821,11 @@ impl<B: Backend> H3Dit<B> {
     }
 
     /// The modulation tables for `timesteps` (clean times in `[0, 1]`),
-    /// streaming each block's AdaLN weight through the backend once. `extra`
+    /// streaming each block's AdaLN weight through the backend once. Each
+    /// timestep's row is its own one-row GEMM from a buffer of its own, so a
+    /// row's bits do not depend on which other timesteps were asked for (a
+    /// GEMM over all of them let cuBLAS pick its kernel by the row count, and
+    /// a table file then did not reproduce a run's own rows). `extra`
     /// adds a per-block, per-timestep delta to the projection (the Regen-2K
     /// Sharp curve branches): `extra(block, timesteps) → [U, 18·d]`.
     pub fn adaln_tables(
@@ -841,8 +845,8 @@ impl<B: Backend> H3Dit<B> {
         for &t in timesteps {
             x.extend(self.time.adaln_input(t));
         }
-        let gx = be.upload(&x);
-        let gy = be.alloc(u * mods);
+        let gx: Vec<B::Buf> = x.chunks(adaln_in).map(|r| be.upload(r)).collect();
+        let gy = be.alloc(mods);
         let shapes: Shapes = h3_manifest(cfg, false).into_iter().collect();
         let mut blocks = Vec::with_capacity(cfg.layers);
         for l in 0..cfg.layers {
@@ -860,10 +864,15 @@ impl<B: Backend> H3Dit<B> {
                 true,
             )?
             .upload(be);
-            let t = (lin.rank() > 0).then(|| be.alloc(u * lin.rank()));
-            lin.apply(be, &gx, 0, u, &gy, 0, t.as_ref());
-            let mut t = be.download(&gy);
-            t.truncate(u * mods);
+            let t = (lin.rank() > 0).then(|| be.alloc(lin.rank()));
+            let mut t_rows = Vec::with_capacity(u * mods);
+            for row in &gx {
+                lin.apply(be, row, 0, 1, &gy, 0, t.as_ref());
+                let mut r = be.download(&gy);
+                r.truncate(mods);
+                t_rows.extend(r);
+            }
+            let mut t = t_rows;
             if let Some(f) = extra {
                 let delta = f(l, timesteps);
                 if delta.len() != t.len() {
