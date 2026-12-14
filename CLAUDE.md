@@ -447,7 +447,10 @@ State and invariants only; the reasoning is in `docs/design.md`.
     per part (parts start on a 128-row tile, else the emulation), WGSL / MSL
     / StableHLO pass the fixed scale through. `check` holds parts and fixed
     scales (W4A16, W4A4 at encode 1 and 3.7): run on the CPU, lavapipe and
-    CUDA; the Metal side is unbuilt (written on Linux), TPU unrun. Those
+    CUDA; on Metal (CI's macOS runner) the encode-1 W4A4 cases failed at
+    3.5e-2 until `e4m3_decode` built its power of two by bitcast instead of
+    `exp2` (fast math is not exact there, and a unit encode scale puts many
+    values on E2M1 ties); TPU unrun. Those
     cases draw from their own `Rng`: drawing from the shared one moved every
     later case's inputs, and eight f32-input VSA cases (tile128 d64, tile64
     d128) then failed on CUDA at 0.2–0.8 (not fixed: give a new case its
