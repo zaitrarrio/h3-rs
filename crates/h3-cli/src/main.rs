@@ -1291,7 +1291,7 @@ fn main() -> Result<()> {
                     ts.len(),
                     ts,
                     out.display(),
-                    tables.bytes() as f64 / 2e6,
+                    std::fs::metadata(&out)?.len() as f64 / 1e6,
                     t0.elapsed().as_secs_f64()
                 );
             })

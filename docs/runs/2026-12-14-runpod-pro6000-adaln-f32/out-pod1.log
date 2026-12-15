@@ -1,0 +1,27 @@
+numpy ok
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 595.112.07, 600.00 W, 2430 MHz, 97887 MiB
+== h3 check --backend cuda (23:49:13)
+check exit 0
+cuda NVIDIA RTX PRO 6000 Blackwell Server Edition (sm_120)
+adaln tables plain: a subset's rows == the full batch's rel 0.00e0  ok
+adaln tables plain                                   rel 4.59e-3  ok
+adaln tables lora: a subset's rows == the full batch's rel 0.00e0  ok
+adaln tables lora                                    rel 6.53e-3  ok
+all 263 checks pass (tolerance 3e-2)
+trim file: /workspace/weights/fasth3-trim-8step-nvfp4.broken-2026-12-03/diffusion_models/fastvideo_fasth3_trim_8step_nvfp4.safetensors (11894623166 bytes, rev f66c13dc17391dd4da99242a407918b92bf7d5fc)
+== wave A1: the three verification tables + five more on the staged base / ref / QAD trees (23:49:28)
+t32 fasth3-qad-v2 exit 0 107384 ms: 18 timesteps […] → /root/tables32/fasth3-qad-v2.adaln.safetensors (174.6 MB) in 93.2s
+ok /root/tables32/fasth3-qad-v2.adaln.safetensors: fasth3-qad-v2 T2va transformer, 18 timesteps (18 rows held), 50 blocks, 174.6 MB
+/root/cmd.sh: line 18: 11851 Killed                  timeout 1800 /w/h3-bin adaln-tables --backend cuda --f32 "$@" --out $f > /root/res/t32-$n.log 2>&1
+t32 h3-ref exit 137 128049 ms: 
+Error: weights: /root/tables32/h3-ref.adaln.safetensors does not exist
+/root/cmd.sh: line 18: 11852 Killed                  timeout 1800 /w/h3-bin adaln-tables --backend cuda --f32 "$@" --out $f > /root/res/t32-$n.log 2>&1
+t32 h3-25step exit 137 152987 ms: 
+Error: weights: /root/tables32/h3-25step.adaln.safetensors does not exist
+/root/cmd.sh: line 18: 11853 Killed                  timeout 1800 /w/h3-bin adaln-tables --backend cuda --f32 "$@" --out $f > /root/res/t32-$n.log 2>&1
+t32 h3 exit 137 154507 ms: 
+Error: weights: /root/tables32/h3.adaln.safetensors does not exist
+/root/cmd.sh: line 18: 11858 Killed                  timeout 1800 /w/h3-bin adaln-tables --backend cuda --f32 "$@" --out $f > /root/res/t32-$n.log 2>&1
+t32 h3-turbo4 exit 137 155461 ms: 
+Error: weights: /root/tables32/h3-turbo4.adaln.safetensors does not exist
+

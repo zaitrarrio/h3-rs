@@ -252,9 +252,11 @@ impl AdalnTables {
     }
 
     /// `save` keeping every value F32, as computed (an F16 file rounds them,
-    /// and a run reading it is not the same run). A run reproduces only when
-    /// its own batch of timesteps gives the same rows: h3-plug4 did, fasth3-qad-v2
-    /// did not (docs/runs/2026-12-14-runpod-pro6000-adaln-tables).
+    /// and a run reading it is not the same run). Rows do not depend on their
+    /// batch (`adaln_tables`), so a run reading this file is byte-identical to
+    /// the run computing its own: h3-plug4, h3-turbo8 and fasth3-qad-v2 on CUDA
+    /// with the cuBLASLt candidate pinned
+    /// (docs/runs/2026-12-14-runpod-pro6000-adaln-f32).
     pub fn save_f32(&self, path: &std::path::Path, variant: &str, transformer: &str) -> Result<()> {
         self.write(path, variant, transformer, None, false)
     }

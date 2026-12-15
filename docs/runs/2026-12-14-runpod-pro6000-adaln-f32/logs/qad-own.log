@@ -1,0 +1,15 @@
+contract: /w/fasth3-qad-v2/fastvideo_inference.json
+cuda NVIDIA RTX PRO 6000 Blackwell Server Edition (sm_120)
+load 42.4s
+prompt: 33 rows in 0.0s
+step 1/8 0.39s
+step 2/8 0.35s
+step 3/8 0.35s
+step 4/8 0.35s
+step 5/8 0.35s
+step 6/8 0.35s
+step 7/8 0.35s
+step 8/8 0.35s
+run 0: total 71.29s  prepare 0.12s  adaln 66.84s  denoise 2.85s (["0.39", "0.35", "0.35", "0.35", "0.35", "0.35", "0.35", "0.35"])  decode 1.27s  audio 0.19s
+wrote /root/res/qad-own.y4m (124 frames 480x288) and /root/res/qad-own.wav
+mux: ffmpeg -i /root/res/qad-own.y4m -i /root/res/qad-own.wav -c:v libx264 -pix_fmt yuv420p -c:a aac /root/res/qad-own.mp4

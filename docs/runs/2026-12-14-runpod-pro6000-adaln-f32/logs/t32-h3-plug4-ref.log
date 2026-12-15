@@ -1,0 +1,2 @@
+adapter: /workspace/h3-rs/plug4/generator_lora.safetensors
+9 timesteps [0.0, 0.02702701, 0.07692307, 0.100000024, 0.19999999, 0.25, 0.5, 0.999, 1.0] → /root/tables32/h3-plug4-ref.adaln.safetensors (87.3 MB) in 195.6s
