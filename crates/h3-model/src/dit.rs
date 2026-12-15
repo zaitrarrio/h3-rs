@@ -440,6 +440,17 @@ pub struct Workspace<B: Backend> {
     v_all: Option<B::Buf>,
 }
 
+impl<B: Backend> Workspace<B> {
+    /// `[tokens, hidden]`: after [`H3Dit::forward`] the final hidden states
+    /// (the last block's output, before the head's norm), rows in the
+    /// packed sequence's order ([`Workspace::video_runs`] place the video
+    /// rows). An output head of its own (DWD UltraFrame's pixel head) reads
+    /// them here.
+    pub fn hidden(&self) -> &B::Buf {
+        &self.h
+    }
+}
+
 /// Per-layer keys and values of finished rows (LongLive-H3's text and
 /// context chunks), one slot per group of rows. Slot `i` holds `rows[i] ≤
 /// cap[i]` rows of every layer as `[heads, rows, d]` (rotary applied).

@@ -36,6 +36,8 @@ mod media;
 mod parity;
 mod roundtrip;
 mod serve;
+#[cfg(feature = "dwd")]
+mod ultraframe;
 mod worker;
 
 #[derive(Parser)]
@@ -601,6 +603,26 @@ enum Cmd {
         released_vae: bool,
         #[arg(long, default_value = "out-2k.y4m")]
         out: PathBuf,
+    },
+    /// DWD UltraFrame (Relic-Studios/DWD-UltraFrame): the pi-H3 DWD adapter on
+    /// ComfyUI's Ref2VA base, two pi-Flow stages around the latent upscaler, the
+    /// DWD pixel head instead of the VAE (`--features dwd`, AGPL-3.0-or-later).
+    #[cfg(feature = "dwd")]
+    Ultraframe {
+        #[command(flatten)]
+        args: ultraframe::UltraframeArgs,
+        #[arg(long, value_enum, default_value_t = BackendKind::Auto)]
+        backend: BackendKind,
+    },
+    /// The DWD head on a backend against the CPU (tiny synthetic heads; the
+    /// gate before trusting `ultraframe` on a GPU).
+    #[cfg(feature = "dwd")]
+    UltraframeCheck {
+        #[arg(long, value_enum, default_value_t = BackendKind::Auto)]
+        backend: BackendKind,
+        /// Relative tolerance (default: 3e-2 CUDA / TPU, 1e-2 WebGPU / Metal, 1e-5 CPU).
+        #[arg(long)]
+        tol: Option<f32>,
     },
     /// RunPod serverless worker: take jobs (`{"args": [...], "uploads": {...}}`),
     /// run `h3 <args>` for each, PUT the named outputs, post the result.
@@ -1466,6 +1488,14 @@ fn main() -> Result<()> {
                 tile,
                 &out
             )?)
+        }
+        #[cfg(feature = "dwd")]
+        Cmd::Ultraframe { args, backend } => {
+            with_backend!(backend, |be| ultraframe::run(&be, &args)?)
+        }
+        #[cfg(feature = "dwd")]
+        Cmd::UltraframeCheck { backend, tol } => {
+            with_backend!(backend, |be| ultraframe::check(&be, resolve(backend), tol)?)
         }
         Cmd::Worker {
             test_input,

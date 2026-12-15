@@ -217,6 +217,11 @@ fn stereo_latents<B: Backend>(
     Ok(rows)
 }
 
+/// Called by [`Pipeline::denoise_with`] after each DiT forward, before the
+/// flow step: the workspace (its `hidden` rows are the last block's output),
+/// the step and the number of steps.
+pub type AfterForward<'a, B> = &'a mut dyn FnMut(&Workspace<B>, usize, usize) -> Result<()>;
+
 impl<B: Backend> Pipeline<B> {
     /// Normalised latents of pixels, sampled from the posterior with the
     /// reference's fixed seed and rounded through f16 as the reference does.
@@ -453,6 +458,25 @@ impl<B: Backend> Pipeline<B> {
         t: &mut Timings,
         on: &mut dyn FnMut(Event<'_>),
     ) -> Result<(Volume, Vec<f32>)> {
+        self.denoise_with(be, src, adapters, tables, req, prep, t, on, None)
+    }
+
+    /// [`Pipeline::denoise`] with `after_forward(ws, step, steps)` called
+    /// after each step's DiT forward, before the step updates the latents:
+    /// [`Workspace::hidden`] then holds that forward's final hidden states.
+    #[allow(clippy::too_many_arguments)]
+    pub fn denoise_with(
+        &self,
+        be: &B,
+        src: &dyn WeightSource,
+        adapters: &[Adapter],
+        tables: Option<&crate::dit::AdalnTables>,
+        req: &Request,
+        prep: &Prepared,
+        t: &mut Timings,
+        on: &mut dyn FnMut(Event<'_>),
+        mut after_forward: Option<AfterForward<'_, B>>,
+    ) -> Result<(Volume, Vec<f32>)> {
         let cfg = &self.dit.cfg;
         let layout = &prep.layout;
         let ratio = self.vae.as_ref().map_or(16, |v| v.spatial_ratio());
@@ -583,6 +607,9 @@ impl<B: Backend> Pipeline<B> {
                 &v_out,
                 &a_out,
             );
+            if let Some(f) = after_forward.as_mut() {
+                f(&ws, i, steps)?;
+            }
             let sv = video_sched.step(i);
             let sa = audio_sched.step(i);
             let step_of = |c: h3_core::schedule::StepCoeffs,
