@@ -1,0 +1,2 @@
+adapter: /w/h3-turbo-fl2v/minimax_h3_fl2v_turbo_4step_v1.0_768p_bf16.safetensors
+9 timesteps [0.0, 0.052631557, 0.100000024, 0.14285713, 0.25, 0.3333333, 0.5, 0.999, 1.0] → /root/tables32/h3-turbo4.adaln.safetensors (87.3 MB) in 206.2s

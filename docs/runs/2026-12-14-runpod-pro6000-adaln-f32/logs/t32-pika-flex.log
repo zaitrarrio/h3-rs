@@ -1,0 +1,2 @@
+adapter: /w/pika-h3-flex/fl2va/adapter.safetensors
+13 timesteps [0.0, 0.02702701, 0.07692307, 0.100000024, 0.19999999, 0.25, 0.4285714, 0.5, 0.6666667, 0.75, 0.8888889, 0.999, 1.0] → /root/tables32/pika-flex.adaln.safetensors (126.1 MB) in 221.9s

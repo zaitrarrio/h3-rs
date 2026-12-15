@@ -766,21 +766,29 @@ State and invariants only; the reasoning is in `docs/design.md`.
   rounds them, and the run is then another sample of the scene, not the
   run that computes its own (288p, Server Edition: h3-plug4 21.0 dB,
   h3-turbo8 24.7, fasth3-qad-v2 22.7; F16 files agree with each other
-  byte for byte). An F32 table reproduced h3-plug4's own-table run byte
-  for byte but not fasth3-qad-v2's (22.1 dB): `adaln-tables` computes the
-  preset's superset of timesteps in one GEMM and `generate` only its plan's,
-  and the rows likely depend on the batch (unverified). Nothing
-  reproduces every run until a row stops depending on its batch. `adaln-tables … --check` validates a file for a preset
+  byte for byte). An F32 file is the run itself: each timestep's row is its
+  own one-row GEMM (`H3Dit::adaln_tables`; one GEMM over the batch let cuBLAS
+  pick its kernel by the row count, and fasth3-qad-v2 came out 22.1 dB from
+  its own-table run), and `check` holds a subset's rows equal to the full
+  batch's, plain and with a LoRA on the modulation (263 / 263 on CUDA). With
+  the candidate pinned (`H3_CUDA_LT_NTH=0`), h3-plug4, h3-turbo8 and
+  fasth3-qad-v2 at 288p seed 7 were byte-identical, video and audio, with
+  and without `--tables` of their F32 file
+  (`docs/runs/2026-12-14-runpod-pro6000-adaln-f32`). `adaln-tables … --check` validates a file for a preset
   without reading weights. Precomputed for every preset but `regen-2k`
   (which computes its own with the Sharp curve branches) and each task's
-  transformer (`<preset>[-ref]`, plus `h3-25step`), 24 F16 files: R2
-  `fv-weights/weights/h3-rs/tables/20261214-h3-859226c/` (5.84 GB) and the
-  same folder on the EU volume under `/workspace/weights/h3-rs/tables/`,
-  with `sha256.txt`
-  (`docs/runs/2026-12-14-runpod-pro6000-adaln-tables`). The F16 set
+  transformer (`<preset>[-ref]`, plus `h3-25step`), 24 files each way, with
+  `sha256.txt`, in R2 `fv-weights/weights/h3-rs/tables/<folder>/` and the
+  same folder on the EU volume under `/workspace/weights/h3-rs/tables/`: F32
+  (use these) in `20261214-h3-1e859f1-f32/` (11.96 GB, read back and hashed;
+  `docs/runs/2026-12-14-runpod-pro6000-adaln-f32`), F16 in
+  `20261214-h3-859226c/` (5.84 GB;
+  `docs/runs/2026-12-14-runpod-pro6000-adaln-tables`). The F16 set
   equals the earlier base / 25-step / Pika / plug4 tables and R2's
   `20261210-h3-0.2.0` Omni and LongLive-H3 ones in payload. A table
-  costs 160–215 s on the base DiT whatever its timestep count.
+  costs 160–215 s on the base DiT whatever its timestep count (one-row
+  GEMMs: 195–235 s three at a time; a pod's 94 GB memory limit kills eight
+  at once).
 - VSA-H3 (`h3_core::vsa`): dense prefix tiles never straddle segments;
   per-region top-k with ties to the lower index; the gate branch is
   `softmax(all tiles) · V̄ · gate`; reference videos are regions at keep rate

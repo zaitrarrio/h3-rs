@@ -1,0 +1,15 @@
+adapter: /w/h3-turbo-fl2v/minimax_h3_fl2v_turbo_8step_v1.2_768p_bf16.safetensors
+cuda NVIDIA RTX PRO 6000 Blackwell Server Edition (sm_120)
+load 162.2s
+prompt: 33 rows in 0.0s
+step 1/8 0.79s
+step 2/8 0.79s
+step 3/8 0.79s
+step 4/8 0.79s
+step 5/8 0.79s
+step 6/8 0.80s
+step 7/8 0.79s
+step 8/8 0.79s
+run 0: total 8.55s  prepare 0.10s  adaln 0.00s  denoise 6.34s (["0.79", "0.79", "0.79", "0.79", "0.79", "0.80", "0.79", "0.79"])  decode 1.89s  audio 0.18s
+wrote /root/res/turbo8-t32.y4m (124 frames 480x288) and /root/res/turbo8-t32.wav
+mux: ffmpeg -i /root/res/turbo8-t32.y4m -i /root/res/turbo8-t32.wav -c:v libx264 -pix_fmt yuv420p -c:a aac /root/res/turbo8-t32.mp4

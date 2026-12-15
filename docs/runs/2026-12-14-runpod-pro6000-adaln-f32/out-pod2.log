@@ -1,0 +1,179 @@
+numpy ok
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 595.112.07, 600.00 W, 2430 MHz, 97887 MiB
+cgroup memory.max 93999996928 ; free -g total 755 available 532 ; 256 cores
+== h3 check --backend cuda (23:55:51)
+check exit 0
+cuda NVIDIA RTX PRO 6000 Blackwell Server Edition (sm_120)
+adaln tables plain: a subset's rows == the full batch's rel 0.00e0  ok
+adaln tables plain                                   rel 4.59e-3  ok
+adaln tables lora: a subset's rows == the full batch's rel 0.00e0  ok
+adaln tables lora                                    rel 6.53e-3  ok
+all 263 checks pass (tolerance 3e-2)
+== encode alone (23:56:06)
+encode exit 0
+== the verification tables (23:58:26)
+t32 fasth3-qad-v2 exit 0 107562 ms: 18 timesteps […] → /root/tables32/fasth3-qad-v2.adaln.safetensors (174.6 MB) in 93.5s
+ok /root/tables32/fasth3-qad-v2.adaln.safetensors: fasth3-qad-v2 T2va transformer, 18 timesteps (18 rows held), 50 blocks, 174.6 MB
+uploaded fasth3-qad-v2
+t32 h3-plug4 exit 0 240040 ms: 9 timesteps […] → /root/tables32/h3-plug4.adaln.safetensors (87.3 MB) in 225.0s
+ok /root/tables32/h3-plug4.adaln.safetensors: h3-plug4 T2va transformer, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+t32 h3-turbo8 exit 0 240525 ms: 17 timesteps […] → /root/tables32/h3-turbo8.adaln.safetensors (164.9 MB) in 225.2s
+ok /root/tables32/h3-turbo8.adaln.safetensors: h3-turbo8 T2va transformer, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+uploaded h3-plug4
+uploaded h3-turbo8
+== clips in the background, the other tables beside them, 3 at a time (00:02:35)
+t32 h3-25step exit 0 219862 ms: 51 timesteps […] → /root/tables32/h3-25step.adaln.safetensors (494.6 MB) in 203.7s
+ok /root/tables32/h3-25step.adaln.safetensors: h3 T2va transformer, 51 timesteps (51 rows held), 50 blocks, 494.6 MB
+t32 h3-ref exit 0 220904 ms: 99 timesteps […] → /root/tables32/h3-ref.adaln.safetensors (960.1 MB) in 205.0s
+ok /root/tables32/h3-ref.adaln.safetensors: h3 Ref2va transformer_ref, 99 timesteps (99 rows held), 50 blocks, 960.1 MB
+t32 h3 exit 0 222705 ms: 99 timesteps […] → /root/tables32/h3.adaln.safetensors (960.1 MB) in 206.9s
+ok /root/tables32/h3.adaln.safetensors: h3 T2va transformer, 99 timesteps (99 rows held), 50 blocks, 960.1 MB
+uploaded h3-25step
+uploaded h3
+uploaded h3-ref
+t32 h3-plug4-ref exit 0 209574 ms: 9 timesteps […] → /root/tables32/h3-plug4-ref.adaln.safetensors (87.3 MB) in 195.6s
+ok /root/tables32/h3-plug4-ref.adaln.safetensors: h3-plug4 Ref2va transformer_ref, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+uploaded h3-plug4-ref
+t32 h3-turbo4 exit 0 219996 ms: 9 timesteps […] → /root/tables32/h3-turbo4.adaln.safetensors (87.3 MB) in 206.2s
+ok /root/tables32/h3-turbo4.adaln.safetensors: h3-turbo4 T2va transformer, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+uploaded h3-turbo4
+t32 h3-cfg exit 0 225134 ms: 99 timesteps […] → /root/tables32/h3-cfg.adaln.safetensors (960.1 MB) in 210.7s
+ok /root/tables32/h3-cfg.adaln.safetensors: h3-cfg T2va transformer, 99 timesteps (99 rows held), 50 blocks, 960.1 MB
+uploaded h3-cfg
+t32 h3-turbo4-ref exit 0 227953 ms: 9 timesteps […] → /root/tables32/h3-turbo4-ref.adaln.safetensors (87.3 MB) in 213.6s
+ok /root/tables32/h3-turbo4-ref.adaln.safetensors: h3-turbo4-ref Ref2va transformer_ref, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+uploaded h3-turbo4-ref
+t32 h3-turbo8-ref exit 0 226808 ms: 17 timesteps […] → /root/tables32/h3-turbo8-ref.adaln.safetensors (164.9 MB) in 212.1s
+ok /root/tables32/h3-turbo8-ref.adaln.safetensors: h3-turbo8-ref Ref2va transformer_ref, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+uploaded h3-turbo8-ref
+t32 fasth3-v1 exit 0 249402 ms: 10 timesteps […] → /root/tables32/fasth3-v1.adaln.safetensors (97.0 MB) in 234.5s
+ok /root/tables32/fasth3-v1.adaln.safetensors: fasth3-v1 T2va transformer, 10 timesteps (10 rows held), 50 blocks, 97.0 MB
+uploaded fasth3-v1
+t32 pika-flex exit 0 236801 ms: 13 timesteps […] → /root/tables32/pika-flex.adaln.safetensors (126.1 MB) in 221.9s
+ok /root/tables32/pika-flex.adaln.safetensors: pika-flex Fl2va transformer, 13 timesteps (13 rows held), 50 blocks, 126.1 MB
+uploaded pika-flex
+t32 pika-flex-ref exit 0 243311 ms: 13 timesteps […] → /root/tables32/pika-flex-ref.adaln.safetensors (126.1 MB) in 228.7s
+ok /root/tables32/pika-flex-ref.adaln.safetensors: pika-flex Ref2va transformer_ref, 13 timesteps (13 rows held), 50 blocks, 126.1 MB
+uploaded pika-flex-ref
+t32 pika-plug4 exit 0 291999 ms: 9 timesteps […] → /root/tables32/pika-plug4.adaln.safetensors (87.3 MB) in 253.6s
+ok /root/tables32/pika-plug4.adaln.safetensors: pika-plug4 Fl2va transformer, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+t32 fasth3-trim exit 0 116184 ms: 18 timesteps […] → /root/tables32/fasth3-trim.adaln.safetensors (146.7 MB) in 102.9s
+ok /root/tables32/fasth3-trim.adaln.safetensors: fasth3-trim T2va fastvideo_fasth3_trim_8step_nvfp4.safetensors, 18 timesteps (18 rows held), 42 blocks, 146.7 MB
+uploaded pika-plug4
+uploaded fasth3-trim
+t32 pika-plug4-ref exit 0 267751 ms: 9 timesteps […] → /root/tables32/pika-plug4-ref.adaln.safetensors (87.3 MB) in 252.8s
+ok /root/tables32/pika-plug4-ref.adaln.safetensors: pika-plug4 Ref2va transformer_ref, 9 timesteps (9 rows held), 50 blocks, 87.3 MB
+uploaded pika-plug4-ref
+t32 fasth3-trim-fp8 exit 0 180115 ms: 18 timesteps […] → /root/tables32/fasth3-trim-fp8.adaln.safetensors (146.7 MB) in 165.5s
+ok /root/tables32/fasth3-trim-fp8.adaln.safetensors: fasth3-trim-fp8 T2va transformer, 18 timesteps (18 rows held), 42 blocks, 146.7 MB
+uploaded fasth3-trim-fp8
+t32 fasth3-trim-bf16 exit 0 239014 ms: 18 timesteps […] → /root/tables32/fasth3-trim-bf16.adaln.safetensors (146.7 MB) in 223.9s
+ok /root/tables32/fasth3-trim-bf16.adaln.safetensors: fasth3-trim-bf16 T2va transformer, 18 timesteps (18 rows held), 42 blocks, 146.7 MB
+uploaded fasth3-trim-bf16
+t32 fasth3-omni-nvfp4 exit 0 237123 ms: 17 timesteps […] → /root/tables32/fasth3-omni-nvfp4.adaln.safetensors (164.9 MB) in 220.7s
+ok /root/tables32/fasth3-omni-nvfp4.adaln.safetensors: fasth3-omni-nvfp4 Ref2va transformer_ref, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+t32 fasth3-omni-fp8 exit 0 324283 ms: 17 timesteps […] → /root/tables32/fasth3-omni-fp8.adaln.safetensors (164.9 MB) in 309.9s
+ok /root/tables32/fasth3-omni-fp8.adaln.safetensors: fasth3-omni-fp8 Ref2va transformer_ref, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+uploaded fasth3-omni-nvfp4
+uploaded fasth3-omni-fp8
+t32 fasth3-v2 exit 0 396547 ms: 18 timesteps […] → /root/tables32/fasth3-v2.adaln.safetensors (174.6 MB) in 382.2s
+ok /root/tables32/fasth3-v2.adaln.safetensors: fasth3-v2 T2va transformer, 18 timesteps (18 rows held), 50 blocks, 174.6 MB
+uploaded fasth3-v2
+t32 longlive-h3 exit 0 350865 ms: 12 timesteps […] → /root/tables32/longlive-h3.adaln.safetensors (116.4 MB) in 335.8s
+ok /root/tables32/longlive-h3.adaln.safetensors: longlive-h3 T2va transformer, 12 timesteps (12 rows held), 50 blocks, 116.4 MB
+uploaded longlive-h3
+t32 fasth3-omni exit 0 383032 ms: 17 timesteps […] → /root/tables32/fasth3-omni.adaln.safetensors (164.9 MB) in 367.9s
+ok /root/tables32/fasth3-omni.adaln.safetensors: fasth3-omni Ref2va transformer_ref, 17 timesteps (17 rows held), 50 blocks, 164.9 MB
+uploaded fasth3-omni
+== waiting for the clips (00:35:00)
+=== plug4-own
+plug4-own exit 0 wall 260059 ms peak 55191 MiB
+run 0: total 68.88s  prepare 0.11s  adaln 63.67s  denoise 3.17s (["0.79", "0.79", "0.79", "0.79"])  decode 1.73s  audio 0.18s
+wrote /root/res/plug4-own.y4m (124 frames 480x288) and /root/res/plug4-own.wav
+=== plug4-t32
+plug4-t32 exit 0 wall 170020 ms peak 54399 MiB
+run 0: total 5.45s  prepare 0.07s  adaln 0.00s  denoise 3.18s (["0.79", "0.80", "0.79", "0.80"])  decode 1.99s  audio 0.19s
+wrote /root/res/plug4-t32.y4m (124 frames 480x288) and /root/res/plug4-t32.wav
+plug4-own.y4m == plug4-t32.y4m (byte-identical)
+plug4-own.wav == plug4-t32.wav (byte-identical)
+=== turbo8-own
+turbo8-own exit 0 wall 246526 ms peak 54841 MiB
+run 0: total 81.10s  prepare 0.12s  adaln 72.56s  denoise 6.42s (["0.80", "0.80", "0.79", "0.80", "0.81", "0.81", "0.80", "0.80"])  decode 1.79s  audio 0.19s
+wrote /root/res/turbo8-own.y4m (124 frames 480x288) and /root/res/turbo8-own.wav
+=== turbo8-t32
+turbo8-t32 exit 0 wall 184096 ms peak 53401 MiB
+run 0: total 8.55s  prepare 0.10s  adaln 0.00s  denoise 6.34s (["0.79", "0.79", "0.79", "0.79", "0.79", "0.80", "0.79", "0.79"])  decode 1.89s  audio 0.18s
+wrote /root/res/turbo8-t32.y4m (124 frames 480x288) and /root/res/turbo8-t32.wav
+turbo8-own.y4m == turbo8-t32.y4m (byte-identical)
+turbo8-own.wav == turbo8-t32.wav (byte-identical)
+=== qad-own
+qad-own exit 0 wall 127059 ms peak 26489 MiB
+run 0: total 71.29s  prepare 0.12s  adaln 66.84s  denoise 2.85s (["0.39", "0.35", "0.35", "0.35", "0.35", "0.35", "0.35", "0.35"])  decode 1.27s  audio 0.19s
+wrote /root/res/qad-own.y4m (124 frames 480x288) and /root/res/qad-own.wav
+=== qad-t32
+qad-t32 exit 0 wall 56508 ms peak 25787 MiB
+run 0: total 4.58s  prepare 0.15s  adaln 0.00s  denoise 2.86s (["0.38", "0.36", "0.35", "0.35", "0.35", "0.36", "0.35", "0.36"])  decode 1.36s  audio 0.18s
+wrote /root/res/qad-t32.y4m (124 frames 480x288) and /root/res/qad-t32.wav
+qad-own.y4m == qad-t32.y4m (byte-identical)
+qad-own.wav == qad-t32.wav (byte-identical)
+== retry any missing table alone (00:35:00)
+cgroup memory.peak 93999996928
+packed 4124582 bytes
+50a56997a95b8c8401e73045b29c083715101f0d83a8afe92bf7616ab64d3a0c  fasth3-omni-fp8.adaln.safetensors
+8346b73de8a15e12cfa22e51c6b9ac0477bb3ca27304606e6bb406f8259d06c3  fasth3-omni-nvfp4.adaln.safetensors
+62be3c2d046835b6d1ee2fc4aa451bb2a16e60e8fa79554e4231d2cabe12ec1e  fasth3-omni.adaln.safetensors
+f4c45936ca213d5a6372c6cc07bc02c9b08e8f55ca9b45854dd235e557f65158  fasth3-qad-v2.adaln.safetensors
+a7659d7dfe557ede0deaac1a2d62c7a9329a7ac75efe311e23cc268d6b2ad202  fasth3-trim-bf16.adaln.safetensors
+b632f70d51e69d7978d5b73265ff13d374876dbd3dae2af7da025ca6d9acc291  fasth3-trim-fp8.adaln.safetensors
+edfe31ea927e1b40b06fc67aecc0dc31cb622a72901ed77408d7d569f6e0a7f7  fasth3-trim.adaln.safetensors
+73957e1361f1f9439485cc145f0a372ad07bab77effaa5908b1a334a83e31697  fasth3-v1.adaln.safetensors
+4feb401438b8ef5b70ac974fed8cde1ca125079f3fc45cd59fff83e3365f878d  fasth3-v2.adaln.safetensors
+f3f556a9f4e94a534c5c31e0f41ca5038b5946457c6ae53a10535f27ae014348  h3-25step.adaln.safetensors
+e21fb0d4f3101af23a4d022d1c12926fa6b7a80b8556e08f4fc3602f35153a0e  h3-cfg.adaln.safetensors
+462717c4fdcd72266d5dcf35a2b915762ef1639419ba413262d42478b911fb3d  h3-plug4-ref.adaln.safetensors
+858285464f775e6a912a9997ac429e22d53eb042907961aec1e36e40a16e0e33  h3-plug4.adaln.safetensors
+7432c8ea68333a7b4d7509fe3ce7c416041939acf7826f53b4ee454684e137ed  h3-ref.adaln.safetensors
+6379587b4b7085e3edf2c16381171252a17576d6c1943303ae8117a9bf0f0518  h3-turbo4-ref.adaln.safetensors
+b6bf20e2e27ee49679cefc166003bb52eaa77a8ff22e5504c20ff09e24646683  h3-turbo4.adaln.safetensors
+87301f120f1eacba31043cb15ac9f08131f010cdbdd26aff29b69578587457ca  h3-turbo8-ref.adaln.safetensors
+790c7365c62e76fe62b1ce6ee2273c894aa017df4cae9d19533777901252dbe7  h3-turbo8.adaln.safetensors
+67fbb65a42f72750734039eb7102fdb979e710c1fed366a04ea504cdffee0d50  h3.adaln.safetensors
+f81a210b816b21465b1b3884b0588c3396fb8f281c1a446ec35eb38cee967e81  longlive-h3.adaln.safetensors
+2bb2e0b148e17443af048fbbb91765a0244604a24dfdee61276ded44375edf03  pika-flex-ref.adaln.safetensors
+dc0e69c740af33bc72348d07ddfdc29101a77040635b3931ce15d71e045b21e8  pika-flex.adaln.safetensors
+ee051fbce183b655955f4b2ab9c6f8bcd0926de6afee355c1319540c185deacf  pika-plug4-ref.adaln.safetensors
+9f213bdb50e6b2202c8e58cae53fd60f7cc1db061e416430d9b6c5eaf9d04b8a  pika-plug4.adaln.safetensors
+329746796 fasth3-omni-fp8.adaln.safetensors
+329746796 fasth3-omni-nvfp4.adaln.safetensors
+329746796 fasth3-omni.adaln.safetensors
+349143408 fasth3-qad-v2.adaln.safetensors
+293404376 fasth3-trim-bf16.adaln.safetensors
+293404376 fasth3-trim-fp8.adaln.safetensors
+293404408 fasth3-trim.adaln.safetensors
+193970480 fasth3-v1.adaln.safetensors
+349143400 fasth3-v2.adaln.safetensors
+989231612 h3-25step.adaln.safetensors
+1920269044 h3-cfg.adaln.safetensors
+174573812 h3-plug4-ref.adaln.safetensors
+174573812 h3-plug4.adaln.safetensors
+1920269044 h3-ref.adaln.safetensors
+174573820 h3-turbo4-ref.adaln.safetensors
+174573812 h3-turbo4.adaln.safetensors
+329746796 h3-turbo8-ref.adaln.safetensors
+329746788 h3-turbo8.adaln.safetensors
+1920269044 h3.adaln.safetensors
+232763712 longlive-h3.adaln.safetensors
+252160332 pika-flex-ref.adaln.safetensors
+252160332 pika-flex.adaln.safetensors
+174573820 pika-plug4-ref.adaln.safetensors
+174573812 pika-plug4.adaln.safetensors
+24 tables
+volume: /workspace/weights/h3-rs/tables/20261214-h3-1e859f1-f32 (24 tables, sha256 ok on the volume)
+drwxrwxrwx 4 root root   3001696 Dec 15 00:35 .
+drwxrwxrwx 3 root root   3001696 Dec 14 21:26 ..
+drwxrwxrwx 2 root root   3001113 Dec 15 00:35 20261214-h3-1e859f1-f32
+drwxrwxrwx 2 root root   3000556 Dec 14 21:27 20261214-h3-859226c
+-rw-rw-rw- 1 root root 164875580 Dec 14 21:27 fasth3-omni.adaln.safetensors
+-rw-rw-rw- 1 root root 116384008 Dec 14 21:27 longlive-h3.adaln.safetensors
+12G	/workspace/weights/h3-rs/tables/20261214-h3-1e859f1-f32
+

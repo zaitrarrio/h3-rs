@@ -7,7 +7,7 @@
 
 use crate::{
     audio_vae::{AudioLatents, AudioVae},
-    dit::{Attention, H3Dit, LoadOptions},
+    dit::{AdalnTables, Attention, H3Dit, LoadOptions},
     taeh3::TaeH3,
     upscaler::Upscaler,
     vae::{VideoVae, Volume},
@@ -2021,6 +2021,7 @@ fn models<B: Backend>(p: &mut Pair<'_, B>) {
         );
     }
     lora_check(p);
+    adaln_batch_check(p);
     chunked_check(p);
     dit_check(
         p,
@@ -2083,6 +2084,75 @@ fn dit_forward<B: Backend>(
 
 /// A rank-3 LoRA (alpha 6: scale 2) on every attention and FF linear of the
 /// tiny DiT's blocks and refiner, PEFT names, written once per process.
+/// AdaLN rows do not depend on the batch they were computed in: a table file
+/// holds the preset's every timestep and `generate` computes only its plan's,
+/// so the rows of a subset must equal the superset's exactly (a GEMM over all
+/// rows let cuBLAS pick its kernel by the row count; F32 table files did not
+/// reproduce fasth3-qad-v2's own-table run). Plain and with a LoRA branch on
+/// the modulation (H3 Turbo 8-step's layout), and against the CPU.
+fn adaln_batch_check<B: Backend>(p: &mut Pair<'_, B>) {
+    let cfg = H3Config::tiny_vsa();
+    let src = Synthetic { seed: 11 };
+    let all = [0.0, 0.125, 0.25, 0.4, 0.5, 0.7, 0.875, 0.999, 1.0];
+    let some = [0.7, 0.25, 1.0];
+    for (name, adapters) in [("plain", vec![]), ("lora", vec![tiny_lora()])] {
+        let tables = |be: &B, ts: &[f32]| {
+            let dit = H3Dit::load_with(
+                be,
+                cfg.clone(),
+                &src,
+                &LoadOptions {
+                    quant: WeightQuant::Native,
+                    stream_blocks: false,
+                },
+                &adapters,
+                false,
+            )
+            .unwrap();
+            dit.adaln_tables(be, &src, &adapters, ts, None).unwrap()
+        };
+        let rows = |t: &AdalnTables, ts: &[f32]| -> Vec<f32> {
+            let w = t.blocks[0].len() / t.timesteps.len();
+            let mut out = Vec::new();
+            for &x in ts {
+                let i = t.index_of(x).unwrap();
+                for b in &t.blocks {
+                    out.extend_from_slice(&b[i * w..(i + 1) * w]);
+                }
+                out.extend_from_slice(&t.head[i * 2 * t.d..(i + 1) * 2 * t.d]);
+            }
+            out
+        };
+        let full = tables(p.be, &all);
+        let part = tables(p.be, &some);
+        p.record_exact(
+            format!("adaln tables {name}: a subset's rows == the full batch's"),
+            rows(&part, &some),
+            rows(&full, &some),
+        );
+        let cpu = {
+            let dit = H3Dit::load_with(
+                &Cpu,
+                cfg.clone(),
+                &src,
+                &LoadOptions {
+                    quant: WeightQuant::Native,
+                    stream_blocks: false,
+                },
+                &adapters,
+                false,
+            )
+            .unwrap();
+            dit.adaln_tables(&Cpu, &src, &adapters, &all, None).unwrap()
+        };
+        p.record(
+            format!("adaln tables {name}"),
+            rows(&full, &all),
+            rows(&cpu, &all),
+        );
+    }
+}
+
 fn tiny_lora() -> h3_core::lora::Adapter {
     tiny_lora_seeded(17)
 }

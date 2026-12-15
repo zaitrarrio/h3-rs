@@ -1,0 +1,2 @@
+adapter: /w/h3-ref2va/Minimax-h3-Turbo/minimax_h3_ref2v_turbo_8step_v1.0_768p_bf16.safetensors
+17 timesteps [0.0, 0.011764705, 0.02702701, 0.04545456, 0.047619045, 0.07692307, 0.100000024, 0.12195122, 0.16666669, 0.19999999, 0.25, 0.35714287, 0.36842108, 0.5, 0.7, 0.999, 1.0] → /root/tables32/h3-turbo8-ref.adaln.safetensors (164.9 MB) in 212.1s

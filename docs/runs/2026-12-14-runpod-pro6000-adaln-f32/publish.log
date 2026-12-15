@@ -1,0 +1,26 @@
+copied 24 tables + sha256.txt
+ok  fasth3-omni-fp8.adaln.safetensors 329746796
+ok  fasth3-omni-nvfp4.adaln.safetensors 329746796
+ok  fasth3-omni.adaln.safetensors 329746796
+ok  fasth3-qad-v2.adaln.safetensors 349143408
+ok  fasth3-trim-bf16.adaln.safetensors 293404376
+ok  fasth3-trim-fp8.adaln.safetensors 293404376
+ok  fasth3-trim.adaln.safetensors 293404408
+ok  fasth3-v1.adaln.safetensors 193970480
+ok  fasth3-v2.adaln.safetensors 349143400
+ok  h3-25step.adaln.safetensors 989231612
+ok  h3-cfg.adaln.safetensors 1920269044
+ok  h3-plug4-ref.adaln.safetensors 174573812
+ok  h3-plug4.adaln.safetensors 174573812
+ok  h3-ref.adaln.safetensors 1920269044
+ok  h3-turbo4-ref.adaln.safetensors 174573820
+ok  h3-turbo4.adaln.safetensors 174573812
+ok  h3-turbo8-ref.adaln.safetensors 329746796
+ok  h3-turbo8.adaln.safetensors 329746788
+ok  h3.adaln.safetensors 1920269044
+ok  longlive-h3.adaln.safetensors 232763712
+ok  pika-flex-ref.adaln.safetensors 252160332
+ok  pika-flex.adaln.safetensors 252160332
+ok  pika-plug4-ref.adaln.safetensors 174573820
+ok  pika-plug4.adaln.safetensors 174573812
+read back 24 objects, 11955770428 bytes, all sha256 ok; .complete written
