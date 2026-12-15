@@ -784,7 +784,6 @@ dependencies = [
  "h3-core",
  "h3-cpu",
  "h3-cuda",
- "h3-dwd",
  "h3-metal",
  "h3-model",
  "h3-text",
@@ -830,18 +829,6 @@ dependencies = [
  "h3-model",
  "half",
  "rayon",
-]
-
-[[package]]
-name = "h3-dwd"
-version = "0.1.0"
-dependencies = [
- "h3-core",
- "h3-cpu",
- "h3-model",
- "half",
- "safetensors",
- "serde_json",
 ]
 
 [[package]]

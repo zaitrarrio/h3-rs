@@ -2,7 +2,7 @@
 //! Pika and Regenerate-2K variants on CPU, WebGPU or CUDA.
 
 use anyhow::{Context, Result, anyhow, bail};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
 use h3_core::{
     Backend,
     config::{AudioVaeConfig, Qwen3VlConfig, TaeH3Config, UpscalerConfig, VideoVaeConfig},
@@ -28,16 +28,16 @@ use h3_model::{
 use h3_text::image::Image;
 use std::path::{Path, PathBuf};
 
-mod encoder;
+use h3_cli::{
+    ALLOW_SW, AttnArgs, AttnKind, BackendKind, allow_software, encode_text_cached, encoder,
+    gallery, media, open_conditioner, release_decoder_file, resolve, tokenizer_path,
+};
+
 mod finish;
-mod gallery;
 mod inputs;
-mod media;
 mod parity;
 mod roundtrip;
 mod serve;
-#[cfg(feature = "dwd")]
-mod ultraframe;
 mod worker;
 
 #[derive(Parser)]
@@ -49,30 +49,6 @@ mod worker;
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
-}
-
-#[derive(Clone, Copy, ValueEnum, PartialEq, Debug)]
-enum BackendKind {
-    /// CUDA when built in and a device is present, else WebGPU.
-    Auto,
-    Cpu,
-    Wgpu,
-    Cuda,
-    /// Native Apple Metal (macOS only; explicit selection only — Auto
-    /// never picks it until `h3 check --backend metal` passes on Apple
-    /// Silicon hardware; so far only a virtual Mac).
-    Metal,
-    /// Google TPU through the PJRT plugin (`libtpu.so`; `H3_TPU_PLUGIN`).
-    /// Explicit selection only: Auto never picks it.
-    Tpu,
-}
-
-#[derive(Clone, Copy, ValueEnum, PartialEq)]
-enum AttnKind {
-    /// The variant's own choice: VSA on FastH3 checkpoints, dense on the base.
-    Auto,
-    Dense,
-    Vsa,
 }
 
 #[derive(clap::Args, Clone)]
@@ -110,146 +86,6 @@ struct ModelArgs {
     /// variants keep their own ladders.
     #[arg(long)]
     steps: Option<usize>,
-}
-
-#[derive(clap::Args, Clone)]
-struct AttnArgs {
-    #[arg(long, value_enum, default_value_t = AttnKind::Auto)]
-    attention: AttnKind,
-    /// Override the VSA sparsity (the variant's contract sets it otherwise).
-    #[arg(long)]
-    vsa_sparsity: Option<f64>,
-    /// Steps run dense before VSA starts.
-    #[arg(long, default_value_t = 0)]
-    dense_first_steps: usize,
-    /// INT8 Q·Kᵀ (SageAttention's recipe; int8 tensor cores on CUDA) in the VSA fine stage and in dense attention.
-    #[arg(long, visible_alias = "qk8", default_value_t = false)]
-    vsa_qk8: bool,
-    /// FP8 P·V as well (SageAttention2's recipe), in dense attention and in the VSA fine stage (implies --qk8; fp8 tensor cores on sm_89+).
-    #[arg(long, default_value_t = false)]
-    pv8: bool,
-    /// Block linears on the device: native (bf16 / f16) | int8 | int4[-hqq][-gN][-ffn] | nvfp4.
-    #[arg(long, default_value = "native")]
-    weights: WeightQuant,
-    /// Keep the block weights in host memory and upload them per step (small GPUs).
-    #[arg(long, default_value_t = false)]
-    stream_blocks: bool,
-    /// The video decoder's block linears: native | mxfp8 (FP8 tensor cores on sm_100+) | int8.
-    #[arg(long, default_value = "native")]
-    decoder_weights: WeightQuant,
-    /// Decode with the fast (Sol-H3) VAE decoder instead of the released one: its `.safetensors` file or the Open-H3-Regenerate-2K tree (`vae_fast/`). Its block linears follow --decoder-weights.
-    #[arg(long)]
-    fast_vae: Option<PathBuf>,
-    /// Decode with a released replacement decoder instead of the VAE's own:
-    /// FastVideo's INT8 ConvRot LynnReal decoder
-    /// (`vae/minimax_h3_video_vae_int8_convrot.safetensors` of the FastH3 Trim
-    /// / QAD-v2 releases) or an NVFP4 decoder (`vae_decoder_nvfp4{,_fast}/
-    /// decoder-nvfp4.safetensors` of FastH3-Omni-NVFP4-QAD); a directory
-    /// holding one of them works too. The VAE's `post_quant_conv` comes from
-    /// the dense VAE when the file has none.
-    #[arg(long)]
-    vae_decoder: Option<PathBuf>,
-    /// Tokens per FFN chunk (default: all).
-    #[arg(long)]
-    ffn_chunk: Option<usize>,
-}
-
-/// A released decoder file, or the one a directory holds.
-pub(crate) fn release_decoder_file(p: &Path) -> Result<PathBuf> {
-    if !p.is_dir() {
-        return Ok(p.to_path_buf());
-    }
-    [
-        "decoder-nvfp4.safetensors",
-        h3_core::weights::INT8_CONVROT_FILE,
-    ]
-    .iter()
-    .map(|f| p.join(f))
-    .find(|f| f.is_file())
-    .ok_or_else(|| anyhow!("no released decoder file in {}", p.display()))
-}
-
-impl AttnArgs {
-    /// `--fast-vae`: load the fast decoder into `vae` (not for a TAE preview).
-    fn attach_fast_vae<B: Backend>(
-        &self,
-        be: &B,
-        vae: &mut VideoVae<B>,
-        preview: bool,
-    ) -> Result<()> {
-        if let (Some(p), false) = (&self.fast_vae, preview) {
-            let t0 = std::time::Instant::now();
-            vae.fast = Some(h3_model::fast_vae::FastDecoder::open(
-                be,
-                p,
-                self.decoder_weights,
-            )?);
-            eprintln!(
-                "fast VAE decoder: {} in {:.1}s",
-                p.display(),
-                t0.elapsed().as_secs_f64()
-            );
-        }
-        Ok(())
-    }
-
-    /// Whether the VAE's own decoder is replaced (`--fast-vae`,
-    /// `--vae-decoder`) or not needed (a TAE preview).
-    fn own_decoder(&self, preview: bool) -> bool {
-        !preview && self.fast_vae.is_none() && self.vae_decoder.is_none()
-    }
-
-    /// `--vae-decoder`: load the released decoder into `vae` (not for a
-    /// TAE preview); `dense` is the VAE it belongs to.
-    fn attach_release_decoder<B: Backend>(
-        &self,
-        be: &B,
-        vae: &mut VideoVae<B>,
-        dense: &SafetensorsDir,
-        preview: bool,
-    ) -> Result<()> {
-        if let (Some(p), false) = (&self.vae_decoder, preview) {
-            if self.fast_vae.is_some() {
-                bail!("--vae-decoder and --fast-vae are two decoders; give one");
-            }
-            let t0 = std::time::Instant::now();
-            let file = release_decoder_file(p)?;
-            vae.load_release_decoder(be, &SafetensorsDir::open(&file)?, dense)?;
-            eprintln!(
-                "VAE decoder: {} ({}, {} blocks) in {:.1}s",
-                file.display(),
-                vae.decoder.as_ref().map_or("?", |d| d.kind),
-                vae.cfg.decoder_layers,
-                t0.elapsed().as_secs_f64()
-            );
-        }
-        Ok(())
-    }
-
-    fn attention(&self, v: &Variant) -> Attention {
-        match (self.attention, v.vsa) {
-            (AttnKind::Dense, _) | (AttnKind::Auto, None) => Attention::Dense {
-                qk8: self.vsa_qk8 || self.pv8,
-                pv8: self.pv8,
-            },
-            (AttnKind::Vsa, None) => Attention::Vsa {
-                sparsity: self.vsa_sparsity.unwrap_or(0.8),
-                tile: 64,
-                ref_sparsity: 0.9,
-                qk8: self.vsa_qk8 || self.pv8,
-                pv8: self.pv8,
-            },
-            (_, Some(p)) => Attention::Vsa {
-                sparsity: self.vsa_sparsity.unwrap_or(p.sparsity),
-                tile: p.tile,
-                ref_sparsity: p
-                    .ref_keep_rate
-                    .map_or(self.vsa_sparsity.unwrap_or(p.sparsity), |k| 1.0 - k),
-                qk8: self.vsa_qk8 || self.pv8,
-                pv8: self.pv8,
-            },
-        }
-    }
 }
 
 #[derive(clap::Args, Clone)]
@@ -604,26 +440,6 @@ enum Cmd {
         #[arg(long, default_value = "out-2k.y4m")]
         out: PathBuf,
     },
-    /// DWD UltraFrame (Relic-Studios/DWD-UltraFrame): the pi-H3 DWD adapter on
-    /// ComfyUI's Ref2VA base, two pi-Flow stages around the latent upscaler, the
-    /// DWD pixel head instead of the VAE (`--features dwd`, AGPL-3.0-or-later).
-    #[cfg(feature = "dwd")]
-    Ultraframe {
-        #[command(flatten)]
-        args: ultraframe::UltraframeArgs,
-        #[arg(long, value_enum, default_value_t = BackendKind::Auto)]
-        backend: BackendKind,
-    },
-    /// The DWD head on a backend against the CPU (tiny synthetic heads; the
-    /// gate before trusting `ultraframe` on a GPU).
-    #[cfg(feature = "dwd")]
-    UltraframeCheck {
-        #[arg(long, value_enum, default_value_t = BackendKind::Auto)]
-        backend: BackendKind,
-        /// Relative tolerance (default: 3e-2 CUDA / TPU, 1e-2 WebGPU / Metal, 1e-5 CPU).
-        #[arg(long)]
-        tol: Option<f32>,
-    },
     /// RunPod serverless worker: take jobs (`{"args": [...], "uploads": {...}}`),
     /// run `h3 <args>` for each, PUT the named outputs, post the result.
     Worker {
@@ -742,29 +558,6 @@ macro_rules! with_backend {
             }
         }
     }};
-}
-
-#[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
-fn allow_software() -> bool {
-    std::env::var("H3_ALLOW_SOFTWARE").is_ok_and(|v| v == "1")
-        || ALLOW_SW.load(std::sync::atomic::Ordering::Relaxed)
-}
-static ALLOW_SW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-fn resolve(kind: BackendKind) -> BackendKind {
-    if kind != BackendKind::Auto {
-        return kind;
-    }
-    #[cfg(any(feature = "cuda", feature = "cuda-13"))]
-    if h3_cuda::Cuda::new(0).is_ok() {
-        return BackendKind::Cuda;
-    }
-    #[cfg(feature = "wgpu")]
-    {
-        return BackendKind::Wgpu;
-    }
-    #[allow(unreachable_code)]
-    BackendKind::Cpu
 }
 
 /// Everything the model arguments resolve to.
@@ -1489,14 +1282,6 @@ fn main() -> Result<()> {
                 &out
             )?)
         }
-        #[cfg(feature = "dwd")]
-        Cmd::Ultraframe { args, backend } => {
-            with_backend!(backend, |be| ultraframe::run(&be, &args)?)
-        }
-        #[cfg(feature = "dwd")]
-        Cmd::UltraframeCheck { backend, tol } => {
-            with_backend!(backend, |be| ultraframe::check(&be, resolve(backend), tol)?)
-        }
         Cmd::Worker {
             test_input,
             work_dir,
@@ -1756,86 +1541,6 @@ fn bench<B: Backend>(
         print!("{r}");
     }
     Ok(())
-}
-
-fn tokenizer_path(model_dir: &Path) -> Result<PathBuf> {
-    ["tokenizer/tokenizer.json", "processor/tokenizer.json"]
-        .iter()
-        .map(|p| model_dir.join(p))
-        .find(|p| p.is_file())
-        .ok_or_else(|| anyhow!("no tokenizer.json under {}", model_dir.display()))
-}
-
-fn open_conditioner<B: Backend>(
-    be: &B,
-    model_dir: &Path,
-    placement: h3_text::Placement,
-    enc: &encoder::EncoderArgs,
-    vision: bool,
-) -> Result<h3_text::Conditioner<B>> {
-    let tok = tokenizer_path(model_dir)?;
-    let t0 = std::time::Instant::now();
-    let weights = enc.encoder_weights.weights();
-    let tree = enc.quant_tree(model_dir);
-    let c = h3_text::Conditioner::open(
-        be,
-        &tok,
-        &enc.text_dir(model_dir),
-        Qwen3VlConfig::h3(),
-        placement,
-        weights,
-        tree.as_deref(),
-        vision,
-    )?;
-    eprintln!(
-        "text encoder: {placement:?}, {weights:?}{}, opened in {:.1}s",
-        tree.map_or(String::new(), |t| format!(" from {}", t.display())),
-        t0.elapsed().as_secs_f64()
-    );
-    Ok(c)
-}
-
-/// A one-prompt text encode through the prompt cache (when given): a hit
-/// skips the conditioner entirely.
-fn encode_text_cached<B: Backend>(
-    be: &B,
-    model_dir: &Path,
-    enc: &encoder::EncoderArgs,
-    prompt: &str,
-    text_dim: usize,
-) -> Result<Prompt> {
-    let cache = match &enc.prompt_cache {
-        Some(d) => Some(encoder::PromptCache::new(
-            Some(d.clone()),
-            encoder::identity(
-                &enc.text_dir(model_dir),
-                &tokenizer_path(model_dir)?,
-                enc.encoder_weights,
-            )?,
-            text_dim,
-        )?),
-        None => None,
-    };
-    if let Some(p) = cache.as_ref().and_then(|c| c.get(prompt)) {
-        eprintln!("prompt: from the cache");
-        return Ok(p);
-    }
-    let mode = enc.encoder.unwrap_or(encoder::EncoderMode::Auto);
-    if mode == encoder::EncoderMode::None {
-        bail!("--encoder none and the prompt is not in the cache");
-    }
-    let placement = encoder::choose(
-        be,
-        &enc.text_dir(model_dir),
-        mode,
-        enc.encoder_weights,
-        false,
-    )?;
-    let p = open_conditioner(be, model_dir, placement, enc, false)?.encode_text(be, prompt)?;
-    if let Some(c) = &cache {
-        c.put(prompt, &p)?;
-    }
-    Ok(p)
 }
 
 /// Parse `kind:path[,audio=path]`.
