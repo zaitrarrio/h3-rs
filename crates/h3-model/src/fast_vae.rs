@@ -157,8 +157,11 @@ struct Layer<B: Backend> {
 
 pub struct FastDecoder<B: Backend> {
     pub cfg: FastVaeConfig,
-    /// `x_embedder · post_quant_conv` as one `[dim, latent]` affine map.
-    embed: Linear<B>,
+    /// `x_embedder · post_quant_conv` as one `[dim, latent]` affine map;
+    /// `None` for a stack loaded without its embedding
+    /// ([`FastDecoder::load_layers`]: DWD UltraFrame's pixel refiner, whose
+    /// tokens come from the DiT).
+    embed: Option<Linear<B>>,
     register_tokens: Vec<f32>,
     layers: Vec<Layer<B>>,
     norm_out: (B::Buf, B::Buf),
@@ -178,7 +181,29 @@ impl<B: Backend> FastDecoder<B> {
         src: &dyn WeightSource,
         quant: WeightQuant,
     ) -> Result<Self> {
-        let (dd, hd, heads, lz) = (cfg.dim(), cfg.head_dim, cfg.heads, cfg.latent);
+        Self::load_parts(be, cfg, src, quant, true)
+    }
+
+    /// The layers, registers, final norm and `proj_out` without
+    /// `x_embedder` / `post_quant_conv`: the caller builds the token rows
+    /// and runs [`FastDecoder::forward_rows`].
+    pub fn load_layers(
+        be: &B,
+        cfg: FastVaeConfig,
+        src: &dyn WeightSource,
+        quant: WeightQuant,
+    ) -> Result<Self> {
+        Self::load_parts(be, cfg, src, quant, false)
+    }
+
+    fn load_parts(
+        be: &B,
+        cfg: FastVaeConfig,
+        src: &dyn WeightSource,
+        quant: WeightQuant,
+        with_embed: bool,
+    ) -> Result<Self> {
+        let (dd, hd, heads) = (cfg.dim(), cfg.head_dim, cfg.heads);
         let ff = cfg.ffn_mult * dd;
         let block_linear = |w: Vec<f32>, b: Vec<f32>, rows: usize, cols: usize| -> Linear<B> {
             let w = match quant {
@@ -240,6 +265,29 @@ impl<B: Backend> FastDecoder<B> {
                 scale2: be.upload(&get(&format!("{p}.scale2"), &[dd])?),
             });
         }
+        let out_dim = cfg.out_channels * cfg.patch_t * cfg.patch * cfg.patch;
+        let embed = if with_embed {
+            Some(Self::load_embed(be, &cfg, src)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            embed,
+            register_tokens: get("register_tokens", &[1, cfg.registers, dd])?,
+            layers,
+            norm_out: (
+                be.upload(&get("norm_out.weight", &[dd])?),
+                be.upload(&get("norm_out.bias", &[dd])?),
+            ),
+            proj_out: load_plain(be, src, "proj_out", out_dim, dd, true)?,
+            cfg,
+        })
+    }
+
+    /// `x_embedder · post_quant_conv` folded into one affine map.
+    fn load_embed(be: &B, cfg: &FastVaeConfig, src: &dyn WeightSource) -> Result<Linear<B>> {
+        let (dd, lz) = (cfg.dim(), cfg.latent);
+        let get = |k: &str, shape: &[usize]| src.get(k, shape);
         // e = We (Wc z + bc) + be, folded in f64.
         let wc = get("post_quant_conv.weight", &[lz, lz, 1, 1, 1])?;
         let bc = get("post_quant_conv.bias", &[lz])?;
@@ -259,24 +307,24 @@ impl<B: Backend> FastDecoder<B> {
             }
             eb[o] = acc_b as f32;
         }
-        let out_dim = cfg.out_channels * cfg.patch_t * cfg.patch * cfg.patch;
-        Ok(Self {
-            embed: Linear {
-                w: be.weight(&ew, dd, lz),
-                b: Some(be.upload(&eb)),
-                rows: dd,
-                cols: lz,
-                lora: None,
-            },
-            register_tokens: get("register_tokens", &[1, cfg.registers, dd])?,
-            layers,
-            norm_out: (
-                be.upload(&get("norm_out.weight", &[dd])?),
-                be.upload(&get("norm_out.bias", &[dd])?),
-            ),
-            proj_out: load_plain(be, src, "proj_out", out_dim, dd, true)?,
-            cfg,
+        Ok(Linear {
+            w: be.weight(&ew, dd, lz),
+            b: Some(be.upload(&eb)),
+            rows: dd,
+            cols: lz,
+            lora: None,
         })
+    }
+
+    /// `[registers, dim]`: the first rows of every block's global rows (the
+    /// last one is zeros).
+    pub fn register_tokens(&self) -> &[f32] {
+        &self.register_tokens
+    }
+
+    /// The `[3·patch_t·patch², dim]` pixel projection.
+    pub fn proj_out(&self) -> &Linear<B> {
+        &self.proj_out
     }
 
     /// The released decoder from `path`: the `.safetensors` file, or a
@@ -323,6 +371,71 @@ impl<B: Backend> FastDecoder<B> {
             )));
         }
         let (t, h, w) = (z.t, z.h, z.w);
+        let embed = self
+            .embed
+            .as_ref()
+            .ok_or_else(|| Error::Config("fast VAE decoder loaded without its embedding".into()))?;
+        let n = t * h * w;
+        let dd = cfg.dim();
+        let g = t.div_ceil(cfg.block) * cfg.globals();
+        self.check_rows((t, h, w), be)?;
+
+        // Embedding + the per-block global rows.
+        let gz = be.upload(&z.data);
+        let tokens = be.alloc(n * cfg.latent);
+        be.patchify(&gz, cfg.latent, t, h, w, (1, 1, 1), &tokens, 0);
+        let x = be.alloc((n + g) * dd);
+        be.linear(&tokens, 0, n, &embed.w, embed.b.as_ref(), Act::None, &x, 0);
+        self.write_globals(be, &x, t, h * w);
+        self.forward_rows(be, &x, (t, h, w))
+    }
+
+    /// Refuse a grid whose token rows exceed the backend's binding: one
+    /// buffer holds every token row (`x`, `o`, …), and the elementwise ops
+    /// bind it whole (WebGPU's 2 GiB on NVIDIA: 768p fits, 2K does not).
+    fn check_rows(&self, (t, h, w): (usize, usize, usize), be: &B) -> Result<()> {
+        let cfg = &self.cfg;
+        let (hw, dd) = (h * w, cfg.dim());
+        let rows_all = t * hw + t.div_ceil(cfg.block) * cfg.globals();
+        let cap = be.max_buffer_elems();
+        let biggest = (rows_all * dd).max(cfg.block * hw * 3 * dd);
+        if biggest > cap {
+            return Err(Error::Geometry(format!(
+                "fast VAE decoder: {t}x{h}x{w} latents need a {biggest}-element buffer, over this \
+                 backend's {cap}; decode with the released VAE (tiled) or on CUDA / the CPU"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Write every block's global rows (registers, then a zero row) after
+    /// the `t·hw` token rows of `x`.
+    pub fn write_globals(&self, be: &B, x: &B::Buf, t: usize, hw: usize) {
+        let cfg = &self.cfg;
+        let (dd, s_glob) = (cfg.dim(), cfg.globals());
+        let nb = t.div_ceil(cfg.block);
+        let mut glob = vec![0.0f32; nb * s_glob * dd];
+        for b in 0..nb {
+            let o = b * s_glob * dd;
+            glob[o..o + cfg.registers * dd].copy_from_slice(&self.register_tokens);
+        }
+        let glob = be.upload(&glob);
+        be.copy(&glob, 0, x, t * hw * dd, nb * s_glob * dd);
+    }
+
+    /// The transformer on prepared rows: `x` holds the `t·h·w` token rows in
+    /// `(t, y, x)` order, then every native block's [`FastVaeConfig::globals`]
+    /// rows ([`FastDecoder::write_globals`]); it is the residual stream and
+    /// is overwritten. Returns the token rows `[t·h·w, dim]` after the final
+    /// LayerNorm.
+    pub fn forward_rows(
+        &self,
+        be: &B,
+        x: &B::Buf,
+        (t, h, w): (usize, usize, usize),
+    ) -> Result<B::Buf> {
+        let cfg = &self.cfg;
+        self.check_rows((t, h, w), be)?;
         let hw = h * w;
         let n = t * hw;
         let (dd, hd, heads) = (cfg.dim(), cfg.head_dim, cfg.heads);
@@ -332,40 +445,7 @@ impl<B: Backend> FastDecoder<B> {
         let rows_all = n + g;
         let ff = cfg.ffn_mult * dd;
         let eps = cfg.eps;
-        // One buffer holds every token row (`x`, `o`, …), and the elementwise
-        // ops bind it whole: refuse up front where it exceeds the backend's
-        // binding (WebGPU's 2 GiB on NVIDIA: 768p fits, 2K does not).
         let cap = be.max_buffer_elems();
-        let biggest = (rows_all * dd).max(bk * hw * 3 * dd);
-        if biggest > cap {
-            return Err(Error::Geometry(format!(
-                "fast VAE decoder: {t}x{h}x{w} latents need a {biggest}-element buffer, over this \
-                 backend's {cap}; decode with the released VAE (tiled) or on CUDA / the CPU"
-            )));
-        }
-
-        // Embedding + the per-block global rows.
-        let gz = be.upload(&z.data);
-        let tokens = be.alloc(n * cfg.latent);
-        be.patchify(&gz, cfg.latent, t, h, w, (1, 1, 1), &tokens, 0);
-        let x = be.alloc(rows_all * dd);
-        be.linear(
-            &tokens,
-            0,
-            n,
-            &self.embed.w,
-            self.embed.b.as_ref(),
-            Act::None,
-            &x,
-            0,
-        );
-        let mut glob = vec![0.0f32; g * dd];
-        for b in 0..nb {
-            let o = b * s_glob * dd;
-            glob[o..o + cfg.registers * dd].copy_from_slice(&self.register_tokens);
-        }
-        let glob = be.upload(&glob);
-        be.copy(&glob, 0, &x, n * dd, g * dd);
 
         // RoPE: one full-slab table per parity, and the odd layers' first
         // (shifted, shorter) slab.
@@ -432,7 +512,7 @@ impl<B: Backend> FastDecoder<B> {
             let (s, st) = cfg.shifts(li);
             let par = li % 2;
             be.rms_norm(
-                &x,
+                x,
                 rows_all,
                 dd,
                 Some(&bl.norm1),
@@ -612,7 +692,7 @@ impl<B: Backend> FastDecoder<B> {
                 0,
             );
             be.residual_rms_norm(
-                &x,
+                x,
                 &tmp,
                 rows_l,
                 dd,
@@ -646,10 +726,10 @@ impl<B: Backend> FastDecoder<B> {
                     c0,
                 );
             }
-            be.gate_residual(&x, &tmp, rows_l, dd, Gate::Vector(&bl.scale2));
+            be.gate_residual(x, &tmp, rows_l, dd, Gate::Vector(&bl.scale2));
         }
         be.layer_norm(
-            &x,
+            x,
             n,
             dd,
             Some(&self.norm_out.0),

@@ -574,6 +574,18 @@ State and invariants only; the reasoning is in `docs/design.md`.
   s against 488.4 s, decode 9.4 against 30.7 s; peak 92.5 GB of 97.9, 80.5
   GB since the denoise state is freed before the decode
   (`docs/runs/2026-11-24-runpod-validate`, `…-runpod-roundA`).
+- DWD UltraFrame (`crates/h3-dwd`, **AGPL-3.0-or-later**, kept out of
+  every other crate; `h3 ultraframe` / `ultraframe-check` only with
+  `--features dwd`, never a default feature or a release asset without the
+  owner): pi-H3's DWD adapter over ComfyUI's single-file Ref2VA base
+  (`DwdSource` overlay; Comfy-named LoRA pairs through
+  `Adapter::open_comfy`; INT8 ConvRot blocks 46–49 dequantized at load),
+  pi-Flow two-stage sampling with the LMS ×2 latent upscaler, and the DWD
+  pixel head (Sol-H3 refiner on `FastDecoder::forward_rows`, fed from the
+  DiT's last hidden rows through `Pipeline::denoise_with`'s hook: no video
+  VAE). Held to the node pack (f3eab37) on tiny fixtures; no new ops, so
+  every backend runs it; `ultraframe-check` passes on the CPU and lavapipe.
+  Not yet on real weights or a GPU (`crates/h3-dwd/README.md`).
 - Fast VAE decoder (`fast_vae.rs`, `--fast-vae FILE|DIR` on `generate` /
   `regen2k` / `serve`, replacing the released decoder): the release's
   `vae_fast/fast_h3_vae_noncausal_24l.safetensors` (Sana

@@ -1,0 +1,41 @@
+{
+ "2+1 Fast (3 steps \u2014 Recommended)": {
+  "steps": 3,
+  "split_step": 2,
+  "min_raw_t": 0.0,
+  "max_raw_t": 0.96,
+  "final_step_size_scale": 0.45,
+  "sigmas": [
+   0.9965397715568542,
+   0.9404346346855164,
+   0.7198000550270081,
+   0.0
+  ]
+ },
+ "3+1 Cinema (4 steps \u2014 Max Quality)": {
+  "steps": 4,
+  "split_step": 3,
+  "min_raw_t": 0.0,
+  "max_raw_t": 0.96,
+  "final_step_size_scale": 0.7,
+  "sigmas": [
+   0.9965397715568542,
+   0.9656028747558594,
+   0.904489278793335,
+   0.7270104289054871,
+   0.0
+  ]
+ },
+ "1+1 Draft (2 steps \u2014 Ultra-Fast)": {
+  "steps": 2,
+  "split_step": 1,
+  "min_raw_t": 0.0,
+  "max_raw_t": 0.93,
+  "final_step_size_scale": 0.85,
+  "sigmas": [
+   0.9937666654586792,
+   0.8995305895805359,
+   0.0
+  ]
+ }
+}

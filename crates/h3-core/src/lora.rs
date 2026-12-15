@@ -16,7 +16,7 @@
 
 use crate::{
     Error, Result,
-    weights::{SafetensorsDir, WeightSource},
+    weights::{ComfyPart, SafetensorsDir, WeightSource, comfy_h3_key},
 };
 
 /// One adapter file and how its keys map onto the base model's.
@@ -34,6 +34,11 @@ pub struct Adapter {
     pub prefix: String,
     /// The infix between the module and `lora_A` (`""` or `".default"`).
     infix: Option<String>,
+    /// The file names its modules in ComfyUI's single-file layout
+    /// (`blocks.N.attn.out_proj`, `blocks.N.mlp.fc1` with `[gate | value]`
+    /// rows, fused `qkv_proj`): a Diffusers module is looked up through
+    /// [`comfy_h3_key`] and the pair's `B` rows cut / reordered to match.
+    pub comfy: bool,
 }
 
 impl Adapter {
@@ -87,7 +92,29 @@ impl Adapter {
             file_alpha,
             prefix,
             infix,
+            comfy: false,
         })
+    }
+
+    /// An adapter whose LoRA pairs use ComfyUI's single-file H3 module names
+    /// ([`Adapter::comfy`]), at `strength`, scale 1 unless the file says
+    /// otherwise (ComfyUI's rule for pairs without an alpha).
+    pub fn open_comfy(path: &std::path::Path, strength: f32) -> Result<Self> {
+        let mut a = Self::open_with(path, None, None, strength)?;
+        a.comfy = true;
+        Ok(a)
+    }
+
+    /// The stored module behind the Diffusers `module` and the part of its
+    /// rows the Diffusers linear is.
+    fn stored_module(&self, module: &str) -> (String, ComfyPart) {
+        if self.comfy
+            && let Some((k, part)) = comfy_h3_key(&format!("{module}.weight"))
+            && let Some(m) = k.strip_suffix(".weight")
+        {
+            return (m.to_string(), part);
+        }
+        (module.to_string(), ComfyPart::Whole)
     }
 
     /// The factor on `B·A` for `module`'s rank-`r` pair, in LightX2V's order:
@@ -122,7 +149,7 @@ impl Adapter {
 
     fn lora_names(&self, module: &str) -> Option<(String, String)> {
         let infix = self.infix.as_deref()?;
-        let k = self.key(module);
+        let k = self.key(&self.stored_module(module).0);
         let a = format!("{k}.lora_A{infix}.weight");
         let b = format!("{k}.lora_B{infix}.weight");
         (self.src.contains_raw(&a) && self.src.contains_raw(&b)).then_some((a, b))
@@ -153,7 +180,12 @@ impl Adapter {
             }
             used += 1;
         }
-        if let Some((an, bn)) = self.lora_names(module) {
+        if self.comfy {
+            if let Some((a, b, r)) = self.lora_factors(module, out, inp)? {
+                merge_lora(w, &a, &b, out, inp, r, 1.0);
+                used += 1;
+            }
+        } else if let Some((an, bn)) = self.lora_names(module) {
             let (_, ashape, _) = self.src.raw(&an)?;
             if ashape.len() != 2 || ashape[1] != inp {
                 return Err(Error::Weights(format!(
@@ -234,8 +266,21 @@ impl Adapter {
         }
         let r = ashape[0];
         let a = self.src.get(&an, &[r, inp])?;
-        let mut b = self.src.get(&bn, &[out, r])?;
-        let scale = self.pair_scale(module, r)?;
+        let (stored, part) = self.stored_module(module);
+        let rows = match part {
+            ComfyPart::Third(_) => 3 * out,
+            _ => out,
+        };
+        let full = self.src.get(&bn, &[rows, r])?;
+        let mut b = match part {
+            ComfyPart::Whole => full,
+            ComfyPart::Third(i) => full[i * out * r..(i + 1) * out * r].to_vec(),
+            ComfyPart::SwapHalves => {
+                let h = out / 2;
+                [&full[h * r..], &full[..h * r]].concat()
+            }
+        };
+        let scale = self.pair_scale(&stored, r)?;
         if scale != 1.0 {
             for x in &mut b {
                 *x *= scale;
@@ -370,6 +415,69 @@ mod tests {
                 .count(),
             12
         );
+    }
+
+    /// ComfyUI-named pairs (DWD UltraFrame's adapter): a Diffusers module
+    /// reads its pair through `comfy_h3_key`, `ff.net.0.proj` takes `fc1`'s
+    /// `B` rows with the halves exchanged and `to_k` the middle third of a
+    /// fused `qkv_proj` pair, at scale 1 × strength.
+    #[test]
+    fn comfy_named_pairs_map_onto_diffusers_linears() {
+        let d = tmp("comfy");
+        let (r, inp) = (2, 3);
+        let ramp = |n: usize, o: f32| (0..n).map(|i| i as f32 + o).collect::<Vec<f32>>();
+        let pair = |m: &str, out: usize, o: f32| -> Vec<Tensor> {
+            vec![
+                (
+                    format!("{m}.lora_A.weight"),
+                    Dtype::F32,
+                    vec![r, inp],
+                    f32_bytes(&ramp(r * inp, o)),
+                ),
+                (
+                    format!("{m}.lora_B.weight"),
+                    Dtype::F32,
+                    vec![out, r],
+                    f32_bytes(&ramp(out * r, o + 0.5)),
+                ),
+            ]
+        };
+        let mut t = pair("blocks.1.mlp.fc1", 4, 0.0);
+        t.extend(pair("blocks.1.attn.qkv_proj", 6, 10.0));
+        t.extend(pair("blocks.1.attn.out_proj", 4, 20.0));
+        let p = d.join("comfy.safetensors");
+        write(&p, &t, HashMap::new()).unwrap();
+        let a = Adapter::open_comfy(&p, 0.5).unwrap();
+        let (fa, fb, fr) = a
+            .lora_factors("transformer_blocks.1.ff.net.0.proj", 4, inp)
+            .unwrap()
+            .unwrap();
+        assert_eq!((fr, &fa), (r, &ramp(r * inp, 0.0)));
+        let b = ramp(4 * r, 0.5);
+        let want: Vec<f32> = [&b[2 * r..], &b[..2 * r]]
+            .concat()
+            .iter()
+            .map(|x| x * 0.5)
+            .collect();
+        assert_eq!(fb, want);
+        let (_, kb, _) = a
+            .lora_factors("transformer_blocks.1.attn.to_k", 2, inp)
+            .unwrap()
+            .unwrap();
+        let b = ramp(6 * r, 10.5);
+        assert_eq!(
+            kb,
+            b[2 * r..4 * r].iter().map(|x| x * 0.5).collect::<Vec<_>>()
+        );
+        assert!(a.has_lora("transformer_blocks.1.attn.to_out.0"));
+        assert!(!a.has_lora("transformer_blocks.0.attn.to_out.0"));
+        // A merge equals W + B·A of the reordered factors.
+        let mut w = vec![0.0f32; 4 * inp];
+        a.apply_weight("transformer_blocks.1.ff.net.0.proj", &mut w, 4, inp)
+            .unwrap();
+        let mut want = vec![0.0f32; 4 * inp];
+        merge_lora(&mut want, &fa, &fb, 4, inp, r, 1.0);
+        assert_eq!(w, want);
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {
