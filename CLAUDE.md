@@ -584,8 +584,12 @@ State and invariants only; the reasoning is in `docs/design.md`.
   pixel head (Sol-H3 refiner on `FastDecoder::forward_rows`, fed from the
   DiT's last hidden rows through `Pipeline::denoise_with`'s hook: no video
   VAE). Held to the node pack (f3eab37) on tiny fixtures; no new ops, so
-  every backend runs it; `ultraframe-check` passes on the CPU and lavapipe.
-  Not yet on real weights or a GPU (`crates/h3-dwd/README.md`).
+  every backend runs it; `ultraframe-check` passes on the CPU, lavapipe and
+  CUDA. Real weights on an RTX PRO 6000 Server Edition (600 W, 595.112.07;
+  `docs/runs/2026-12-15-runpod-pro6000-dwd`): fast mode, clean clips with
+  audio at 960×1664 (32.3 s after load, 60.0 GB) and 2K (129.2 s, 83.5 GB).
+  `H3_DWD_DUMP=DIR` writes the head's rows, stages and pixels, which
+  fastvideo-rs's port is held to (1.6e-3).
 - Fast VAE decoder (`fast_vae.rs`, `--fast-vae FILE|DIR` on `generate` /
   `regen2k` / `serve`, replacing the released decoder): the release's
   `vae_fast/fast_h3_vae_noncausal_24l.safetensors` (Sana

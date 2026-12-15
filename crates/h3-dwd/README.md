@@ -47,10 +47,17 @@ VAE is read.
 ## Status
 
 - Checked: the CPU (ground truth) and WebGPU on lavapipe, the head's
-  `ultraframe-check` at 2.8e-4. It uses only existing backend ops, so CUDA,
-  Metal and TPU run it through kernels `h3 check` already holds, but
-  `ultraframe-check` has not run on those yet.
-- Not yet run on the real weights, on a GPU, or against the pack end to end
-  at full size. No speed claim.
+  `ultraframe-check` at 2.8e-4; CUDA on an RTX PRO 6000 Server Edition
+  (600 W, 595.112.07): `ultraframe-check` 3 / 3 (4.7e-3), `h3 check` 263 /
+  263. Metal and TPU run it through kernels `h3 check` already holds;
+  `ultraframe-check` has not run there.
+- Real weights on that card (`docs/runs/2026-12-15-runpod-pro6000-dwd`):
+  fast mode, seed 1007, a clean clip with audio at 960×1664 (32.3 s after
+  load, 60.0 GB peak) and at the 2K default (129.2 s, 83.5 GB peak). Not
+  compared with the node pack end to end (no ComfyUI run); fastvideo-rs's
+  port matches this head on the same rows at 1.6e-3.
+- `H3_DWD_DUMP=DIR` writes the head's input rows, stages and pixels as raw
+  f32 for another implementation to be held to (fastvideo-rs's `ultraframe
+  check --dump`); the clip's bytes are unchanged.
 - Not ported: the pack's sparse-attention preset (dense attention is used)
   and its Ref2VA reference inputs (text-only T2VA through the Ref2VA DiT).

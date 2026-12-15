@@ -205,8 +205,26 @@ impl<B: Backend> UltraFrame<B> {
                 let t0 = Instant::now();
                 let rows = self.target_hidden(be, ws, nc_tok, n_tok);
                 let t_emb = self.pipe.dit.time.adaln_input(tv_last);
-                pixels = Some(self.head.decode(be, &rows, grid, &t_emb)?);
+                let v = self.head.decode(be, &rows, grid, &t_emb)?;
                 head_s = t0.elapsed().as_secs_f64();
+                // H3_DWD_DUMP=DIR: the head's inputs, stages and output as raw
+                // f32 (`rows`, `normed`, `expanded`, `refined`, `pixels`,
+                // `meta.txt`), for another implementation of the head to be
+                // compared on real weights (fastvideo-rs's `ultraframe check
+                // --dump`). Off the clip's path: the bytes are unchanged.
+                if let Ok(dir) = std::env::var("H3_DWD_DUMP") {
+                    dump_head(&dir, &be.download(&rows), grid, &t_emb, &v)?;
+                    let names = ["normed.f32", "expanded.f32", "refined.f32"];
+                    for (name, x) in names
+                        .iter()
+                        .zip(self.head.decode_stages(be, &rows, grid, &t_emb)?)
+                    {
+                        let b: Vec<u8> = x.iter().flat_map(|f| f.to_le_bytes()).collect();
+                        std::fs::write(std::path::Path::new(&dir).join(name), b)
+                            .map_err(|e| Error::Weights(format!("H3_DWD_DUMP {dir}: {e}")))?;
+                    }
+                }
+                pixels = Some(v);
             }
             Ok(())
         };
@@ -260,4 +278,35 @@ pub fn clocks(mode: &Mode) -> Vec<f32> {
     ts.sort_by(|x, y| x.total_cmp(y));
     ts.dedup();
     ts
+}
+
+/// `H3_DWD_DUMP`'s files: `rows.f32` `[t·h·w, hidden]`, `pixels.f32`
+/// `[c, f, H, W]` in `[0, 1]`, `meta.txt` (`grid t h w`, `pixels c f H W`,
+/// `t_emb …`).
+fn dump_head(
+    dir: &str,
+    rows: &[f32],
+    (t, h, w): (usize, usize, usize),
+    t_emb: &[f32],
+    v: &Volume,
+) -> Result<()> {
+    let io = |e: std::io::Error| Error::Weights(format!("H3_DWD_DUMP {dir}: {e}"));
+    let dir = std::path::Path::new(dir);
+    std::fs::create_dir_all(dir).map_err(io)?;
+    let bytes = |x: &[f32]| x.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+    std::fs::write(dir.join("rows.f32"), bytes(rows)).map_err(io)?;
+    std::fs::write(dir.join("pixels.f32"), bytes(&v.data)).map_err(io)?;
+    let te: Vec<String> = t_emb.iter().map(|x| format!("{x:e}")).collect();
+    std::fs::write(
+        dir.join("meta.txt"),
+        format!(
+            "grid {t} {h} {w}\npixels {} {} {} {}\nt_emb {}\n",
+            v.c,
+            v.t,
+            v.h,
+            v.w,
+            te.join(" ")
+        ),
+    )
+    .map_err(io)
 }

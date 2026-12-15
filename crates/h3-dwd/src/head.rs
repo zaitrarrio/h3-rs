@@ -240,6 +240,24 @@ impl<B: Backend> DwdHead<B> {
         self.pixels(be, &sol, (t, gh, gw))
     }
 
+    /// [`DwdHead::decode`]'s stages, downloaded: the normed DiT rows, the
+    /// expanded Sol rows (globals included), the refined token rows.
+    pub fn decode_stages(
+        &self,
+        be: &B,
+        rows: &B::Buf,
+        (t, h, w): (usize, usize, usize),
+        t_emb: &[f32],
+    ) -> Result<[Vec<f32>; 3]> {
+        let normed = self.norm(be, rows, t * h * w, t_emb)?;
+        let x = self.expand(be, &normed, (t, h, w));
+        let xs = be.download(&x);
+        let sol = self
+            .refiner
+            .forward_rows(be, &x, (t, EXPANSION * h, EXPANSION * w))?;
+        Ok([be.download(&normed), xs, be.download(&sol)])
+    }
+
     /// The projections and colour codec of the refined Sol rows.
     fn pixels(&self, be: &B, sol: &B::Buf, (t, gh, gw): (usize, usize, usize)) -> Result<Volume> {
         let cfg = &self.refiner.cfg;
