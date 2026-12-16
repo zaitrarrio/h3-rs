@@ -2,6 +2,7 @@
 name = "h3-text"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 h3-core = { version = "0.1.0", path = "../h3-core" }
