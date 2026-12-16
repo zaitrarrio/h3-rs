@@ -34,7 +34,7 @@ print(f"{len(files)} weight files", file=sys.stderr)
 # The CLI: a build uploaded to <run>/H3_WEIGHTS_BIN wins, else weights-rs's
 # static release binary (H3_WEIGHTS_URL; "" falls back to curl per file).
 WBIN = os.environ.get("H3_WEIGHTS_BIN", "bin/weights")
-WURL = os.environ.get("H3_WEIGHTS_URL", "https://github.com/zaitrarrio/weights-rs/releases/download/v0.1.0/weights-x86_64-linux")
+WURL = os.environ.get("H3_WEIGHTS_URL", "https://github.com/zaitrarrio/weights-rs/releases/download/v0.4.0/weights-x86_64-linux")
 try:
     s3.head_object(Bucket=B, Key=f"{run}/{WBIN}")
     wbin_url, wbin_from = get(B, f"{run}/{WBIN}"), f"{run}/{WBIN}"
