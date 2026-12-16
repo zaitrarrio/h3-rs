@@ -2,6 +2,7 @@
 name = "h3-cuda"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 cudarc = { version = "0.19.10", default-features = false, features = ["std", "driver", "cublas", "cublaslt", "nvrtc", "dynamic-loading", "f16"] }

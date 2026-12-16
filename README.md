@@ -385,3 +385,14 @@ GPU; set `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json` and
 
 Weights are MiniMax's, FastVideo's, Pika's and NVLabs' under their own
 licences; this repository holds none.
+
+## Licence
+
+The code is MIT-licensed (`LICENSE`). `crates/h3-tpu/src/pjrt/sys.rs` is
+bindgen output of OpenXLA's `pjrt_c_api.h` and keeps that header's Apache-2.0
+licence. The model weights are not covered: each keeps its publisher's licence.
+
+DWD UltraFrame is AGPL-3.0-or-later and is not part of this repository: it
+lives in its own repository and CLI, `zaitrarrio/h3-dwd`, which depends on
+h3-rs (pinned to a commit). h3-rs depends on nothing AGPL and no feature
+brings it in, so the MIT licence here covers every crate in this workspace.
