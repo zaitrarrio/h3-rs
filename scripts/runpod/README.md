@@ -32,8 +32,10 @@ Without the volume (`pod.py GPU - - NAME start.txt DISK`: no volume, no
 
 `make_boot.py` lists `fv-weights/weights/<TREE>/<REV>/`, presigns every
 object for 8 h and writes the plan (`URL SIZE /w/<TREE>/<path>`) into the
-boot script; the boot fetches it with weights-rs's `weights plan -j 32`
-(the release binary, or `<run>/bin/weights` when uploaded; any failure
+boot script; the boot fetches it with weights-rs's `weights plan -j 64`
+(`H3_WEIGHTS_JOBS`; 64 beat 32 on every RunPod EU-RO-1 pod measured,
+weights-rs `docs/runs/2026-12-16-runpod-weights-v0.4.0`) (the v0.4.0
+release binary, `H3_WEIGHTS_URL`, or `<run>/bin/weights` when uploaded; any failure
 falls back to curl per file, skipping files already at their size) before
 READY, and logs the size and seconds. `TREE@REV` pins a revision; without
 it the revision folder with the newest object is taken (folders that only

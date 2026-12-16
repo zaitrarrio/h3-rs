@@ -404,7 +404,9 @@ State and invariants only; the reasoning is in `docs/design.md`.
   `H3_R2="TREE[@REV][:SUB,…] …"` trees from `fv-weights/weights/<TREE>/`
   (the newest revision folder unless pinned; folders wrapping one more
   folder are nested trees) onto `/w/<TREE>` with weights-rs's `weights
-  plan -j 32` before READY, curl per file if that fails
+  plan -j 64` (v0.4.0; `H3_WEIGHTS_JOBS`; weights-rs
+  `docs/runs/2026-12-16-runpod-weights-v0.4.0`: 16.1 s against 18.7 s at
+  32 for 6 GB from R2 in EU-RO-1) before READY, curl per file if that fails
   (`scripts/runpod/README.md`); a mounted `/workspace/weights` means the
   volume path, unchanged.
 - WebGPU binds any activation over `max_storage_buffer_binding_size` (2 GiB
