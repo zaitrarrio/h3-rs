@@ -406,7 +406,10 @@ State and invariants only; the reasoning is in `docs/design.md`.
   folder are nested trees) onto `/w/<TREE>` with weights-rs's `weights
   plan -j 64` (v0.4.0; `H3_WEIGHTS_JOBS`; weights-rs
   `docs/runs/2026-12-16-runpod-weights-v0.4.0`: 16.1 s against 18.7 s at
-  32 for 6 GB from R2 in EU-RO-1) before READY, curl per file if that fails
+  32 for 6 GB from R2 in EU-RO-1; the boot's first run on it, an RTX 4090
+  pod: `fasth3-qad-v2`'s 43.9 GB in 150 s, every SHA-256 OK,
+  `docs/runs/2026-12-16-runpod-4090-r2-boot-weights-v0.4.0`) before READY,
+  curl per file if that fails
   (`scripts/runpod/README.md`); a mounted `/workspace/weights` means the
   volume path, unchanged.
 - WebGPU binds any activation over `max_storage_buffer_binding_size` (2 GiB

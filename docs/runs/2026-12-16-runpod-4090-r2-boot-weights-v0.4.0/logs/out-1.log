@@ -1,0 +1,37 @@
+== gpu
+NVIDIA GeForce RTX 4090, 595.112.13
+80
+251 GB RAM
+== weights CLI
+weights 0.4.0
+== boot fetch lines
+R2: 13 files, 43858493332 bytes
+weights: 13 files (0 already complete), 43.86 GB moved of 43.86 GB in 150.0 s (0.29 GB/s), 4 slow GETs cut, 100 tail splits
+weights 41G in 164s
+== sha256
+cf8ab9fd3949cae5c700f67711429e27b54e0868f432018da19a674d3d2f9e2a  fastvideo_inference.json
+d1eab6c65e05cca96551a3741fea0269e5764240cb4f90b64166e207b2bc513b  transformer/config.json
+c1650a7ffce97cc5d0b3b99e226ac237701e753a61d971e6b7870b686876f83a  transformer/diffusion_pytorch_model-00001-of-00006.saf
+fastvideo_inference.json: OK
+transformer/config.json: OK
+transformer/diffusion_pytorch_model-00001-of-00006.safetensors: OK
+transformer/diffusion_pytorch_model-00002-of-00006.safetensors: OK
+transformer/diffusion_pytorch_model-00003-of-00006.safetensors: OK
+transformer/diffusion_pytorch_model-00004-of-00006.safetensors: OK
+transformer/diffusion_pytorch_model-00005-of-00006.safetensors: OK
+transformer/diffusion_pytorch_model-00006-of-00006.safetensors: OK
+transformer/diffusion_pytorch_model.safetensors.index.json: OK
+transformer/nvfp4_weights.safetensors: OK
+vae/config.json: OK
+vae/diffusion_pytorch_model.safetensors: OK
+sha256 rc=0 in 136s
+== sizes
+41G	/w/fasth3-qad-v2
+fastvideo_inference.json
+sha256.txt
+transformer
+vae
+== h3
+h3 0.7.0
+exit 0
+

@@ -1,0 +1,47 @@
+== boot Wed Dec 16 04:34:49 UTC 2026 pod n65f0h1pz2a128
+Wed Dec 16 04:34:49 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 595.112.13             Driver Version: 595.112.13     CUDA Version: 13.2     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GeForce RTX 4090        On  |   00000000:1E:00.0 Off |                  Off |
+|  0%   44C    P8             32W /  450W |       1MiB /  24564MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+weights: R2
+               total        used        free      shared  buff/cache   available
+Mem:             251          56         141          11          66         195
+Swap:              0           0           0
+80
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         100G   82M  100G   1% /
+W: <url> Key is stored in legacy trusted.gpg keyring (/etc/apt/trusted.gpg), see the DEPRECATION section in apt-key(8) for details.
+debconf: delaying package configuration, since apt-utils is not installed
+apt ok
+binary ok
+R2: 13 files, 43858493332 bytes
+weights: 12.6 / 43.9 GB, 0.41 GB/s
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00001-of-00006.safetensors range 13: cut a slow GET (2.02 MB/s after 31.1 s (recent ranges 7 MB/s)), 62930944 bytes in, 4177920 to go; fetching the rest again
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00002-of-00006.safetensors range 48: cut a slow GET (1.00 MB/s after 21.1 s (recent ranges 7 MB/s)), 21110784 bytes in, 45998080 to go; fetching the rest again
+weights: 24.7 / 43.9 GB, 0.40 GB/s
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00005-of-00006.safetensors range 46: cut a slow GET (0.99 MB/s after 24.5 s (recent ranges 6 MB/s)), 24387305 bytes in, 42721559 to go; fetching the rest again
+weights: 32.8 / 43.9 GB, 0.36 GB/s
+weights: /w/fasth3-qad-v2/transformer/diffusion_pytorch_model-00005-of-00006.safetensors range 16: cut a slow GET (1.37 MB/s after 47.5 s (recent ranges 4 MB/s)), 65236006 bytes in, 1872858 to go; fetching the rest again
+weights: 40.1 / 43.9 GB, 0.33 GB/s
+weights: 13 files (0 already complete), 43.86 GB moved of 43.86 GB in 150.0 s (0.29 GB/s), 4 slow GETs cut, 100 tail splits
+weights 41G in 164s
+READY
+== cmd 1 Wed Dec 16 04:38:41 UTC 2026
+== cmd 2 Wed Dec 16 04:40:59 UTC 2026
+
