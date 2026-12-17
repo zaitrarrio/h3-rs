@@ -24,8 +24,9 @@ numbered command scripts and uploads each one's output:
 
 Watchdog: `sleep N && <destroy>`, never `sleep N; <destroy>`.
 
-Env: `VAST_API_KEY`, `CLOUDFLARE_API_KEY` (token with R2 read/write),
-`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_TOKEN_ID`, `H3_RUN`. Needs boto3.
+Env: `VAST_API_KEY`, `CLOUDFLARE_API_TOKEN` (token with R2 read/write),
+`CLOUDFLARE_ACCOUNT_ID` (default: the fv-weights account), optional
+`CLOUDFLARE_TOKEN_ID` (else read from Cloudflare's verify endpoint), `H3_RUN`. Needs boto3.
 
 What to run first on a fresh card, cheapest and most decisive first:
 
