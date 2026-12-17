@@ -96,7 +96,7 @@ if plan:
     # The CLI: a build uploaded to <run>/H3_WEIGHTS_BIN wins, else weights-rs's
     # static release binary (H3_WEIGHTS_URL; "" falls back to curl per file).
     WBIN = os.environ.get("H3_WEIGHTS_BIN", "bin/weights")
-    WURL = os.environ.get("H3_WEIGHTS_URL", "https://github.com/zaitrarrio/weights-rs/releases/download/v0.4.0/weights-x86_64-linux")
+    WURL = os.environ.get("H3_WEIGHTS_URL", "https://github.com/zaitrarrio/weights-rs/releases/download/v0.5.0/weights-x86_64-linux")
     # -j 64: weights-rs docs/runs/2026-12-16-runpod-weights-v0.4.0 (R2 -> EU-RO-1, 6 GB: 16.1 s vs 18.7 s at 32).
     WJOBS = int(os.environ.get("H3_WEIGHTS_JOBS", "64"))
     try:
