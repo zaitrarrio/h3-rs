@@ -27,6 +27,12 @@ var recipes = map[string]recipe{
 	"h3-plug4":        {"weights/h3-base/transformer", "858285464f775e6a912a9997ac429e22d53eb042907961aec1e36e40a16e0e33"},
 }
 
+// A process-cache identity, never a public model name. The matching F32
+// revision is pinned in docs/runs/2026-12-14-runpod-pro6000-adaln-f32/sha256.txt.
+const plugRefKey = "h3-plug4-ref"
+
+var plugRefRecipe = recipe{"weights/h3-ref2va/transformer_ref", "462717c4fdcd72266d5dcf35a2b915762ef1639419ba413262d42478b911fb3d"}
+
 const tableDir = "weights/h3-rs/tables/20261214-h3-1e859f1-f32"
 
 type part struct{ src, dst string }
@@ -147,8 +153,12 @@ func copyFile(ctx context.Context, p part) error {
 	}
 	return out.Close()
 }
-func (s *server) prepare(ctx context.Context, model string) ([]string, error) {
-	cfg, ok := recipes[model]
+func (s *server) prepare(ctx context.Context, key string) ([]string, error) {
+	model, task := key, "t2va"
+	cfg, ok := recipes[key]
+	if key == plugRefKey {
+		model, task, cfg, ok = "h3-plug4", "ref2va", plugRefRecipe, true
+	}
 	if !ok {
 		return nil, errors.New("unsupported model")
 	}
@@ -170,8 +180,10 @@ func (s *server) prepare(ctx context.Context, model string) ([]string, error) {
 	transformer := "transformer"
 	if model == "fasth3-v2" {
 		transformer = "transformer.safetensors"
+	} else if task == "ref2va" {
+		transformer = "transformer_ref"
 	}
-	inputs := []part{{cfg.tree, transformer}, {tableDir + "/" + model + ".adaln.safetensors", "table.safetensors"}}
+	inputs := []part{{cfg.tree, transformer}, {tableDir + "/" + key + ".adaln.safetensors", "table.safetensors"}}
 	if model == "h3-plug4" {
 		inputs = append(inputs, part{"h3-rs/plug4/generator_lora.safetensors", "generator_lora.safetensors"})
 	} else {
@@ -201,7 +213,7 @@ func (s *server) prepare(ctx context.Context, model string) ([]string, error) {
 		return nil, errors.New("AdaLN revision mismatch")
 	}
 	args := []string{"serve", "--addr", "127.0.0.1:7860", "--backend", "cuda", "--model-dir", common, "--variant", model,
-		"--variant-dir", variant, "--transformer", filepath.Join(variant, transformer), "--tables", table, "--task", "t2va",
+		"--variant-dir", variant, "--transformer", filepath.Join(variant, transformer), "--tables", table, "--task", task,
 		"--encoder", "auto", "--encoder-weights", "int8", "--decoder-weights", "mxfp8", "--pv8", "--max-frames", "124", "--max-pixels", "399360"}
 	if model == "h3-plug4" {
 		args = append(args, "--weights", "mxfp8")

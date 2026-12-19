@@ -5,8 +5,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"log"
 	"mime"
@@ -23,25 +27,68 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	maxImageBytes  = 1 << 20
+	maxInputBytes  = 3 << 20
+	textBodyLimit  = 32 << 10
+	mediaBodyLimit = (4 << 20) + textBodyLimit
+)
+
+// No filesystem paths or outbound fetches. The authenticated gateway supplies
+// inline PNG/JPEG bytes. Verify the actual format and bound dimensions before
+// decoding pixels, even when the gateway has already checked these limits.
+type picture struct {
+	Mime string `json:"mime"`
+	B64  string `json:"b64"`
+}
+
+func (p picture) valid(remaining *int) bool {
+	if p.B64 == "" || len(p.B64) > base64.StdEncoding.EncodedLen(maxImageBytes) ||
+		(p.Mime != "image/png" && p.Mime != "image/jpeg") || strings.ContainsAny(p.B64, "\r\n") {
+		return false
+	}
+	raw, err := base64.StdEncoding.Strict().DecodeString(p.B64)
+	if err != nil || len(raw) > maxImageBytes || len(raw) > *remaining {
+		return false
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || "image/"+format != p.Mime || config.Width < 1 || config.Height < 1 ||
+		config.Width > 4096 || config.Height > 4096 {
+		return false
+	}
+	decoded, actual, err := image.Decode(bytes.NewReader(raw))
+	if err != nil || actual != format || decoded.Bounds().Dx() != config.Width || decoded.Bounds().Dy() != config.Height {
+		return false
+	}
+	*remaining -= len(raw)
+	return true
+}
+
 type job struct {
-	Prompt string `json:"prompt"`
-	Seed   uint32 `json:"seed"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
-	Frames int    `json:"frames"`
-	FPS    int    `json:"fps"`
-	Model  string `json:"model"`
+	Prompt      string    `json:"prompt"`
+	Seed        uint32    `json:"seed"`
+	Width       int       `json:"width"`
+	Height      int       `json:"height"`
+	Frames      int       `json:"frames"`
+	FPS         int       `json:"fps"`
+	Model       string    `json:"model"`
+	Mode        string    `json:"mode"`
+	Orientation string    `json:"orientation"`
+	First       *picture  `json:"first_image"`
+	Last        *picture  `json:"last_image"`
+	References  []picture `json:"references"`
 }
 
 func parse(b []byte) (job, bool) {
-	j := job{Width: 832, Height: 480, Frames: 124, FPS: 24}
+	j := job{Frames: 124, FPS: 24, Orientation: "landscape", Mode: "t2v"}
 	var fields map[string]json.RawMessage
 	if !utf8.Valid(b) || json.Unmarshal(b, &fields) != nil {
 		return job{}, false
 	}
 	for k, v := range fields {
 		switch k {
-		case "prompt", "seed", "width", "height", "frames", "fps", "model":
+		case "prompt", "seed", "width", "height", "frames", "fps", "model", "mode", "orientation",
+			"first_image", "last_image", "references":
 		default:
 			return job{}, false
 		}
@@ -49,17 +96,95 @@ func parse(b []byte) (job, bool) {
 			return job{}, false
 		}
 	}
-	if json.Unmarshal(b, &j) != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&j) != nil || strings.TrimSpace(j.Prompt) == "" || len(j.Prompt) > 4096 || j.Frames != 124 || j.FPS != 24 {
 		return job{}, false
 	}
-	if _, set := fields["model"]; set {
-		if _, ok := recipes[j.Model]; !ok {
+	w, h := 832, 480
+	switch j.Orientation {
+	case "portrait":
+		w, h = h, w
+	case "landscape":
+	default:
+		return job{}, false
+	}
+	if _, set := fields["width"]; set && j.Width != w {
+		return job{}, false
+	}
+	if _, set := fields["height"]; set && j.Height != h {
+		return job{}, false
+	}
+	j.Width, j.Height = w, h
+	if _, set := fields["model"]; !set {
+		if j.Mode == "t2v" {
+			j.Model = env("H3_MODEL", "fasth3-v2")
+		} else {
+			j.Model = "h3-plug4"
+		}
+	}
+	if _, ok := recipes[j.Model]; !ok || (j.Mode != "t2v" && j.Model != "h3-plug4") {
+		return job{}, false
+	}
+	remaining := maxInputBytes
+	switch j.Mode {
+	case "t2v":
+		return j, len(b) <= textBodyLimit && j.First == nil && j.Last == nil && j.References == nil
+	case "i2v":
+		return j, j.First != nil && j.Last == nil && j.References == nil && j.First.valid(&remaining)
+	case "fl2av":
+		return j, j.First != nil && j.Last != nil && j.References == nil && j.First.valid(&remaining) && j.Last.valid(&remaining)
+	case "ref2va":
+		if j.First != nil || j.Last != nil || len(j.References) < 1 || len(j.References) > 4 {
 			return job{}, false
 		}
-	} else {
-		j.Model = env("H3_MODEL", "fasth3-v2")
+		for _, ref := range j.References {
+			if !ref.valid(&remaining) {
+				return job{}, false
+			}
+		}
+		return j, true
+	default:
+		return job{}, false
 	}
-	return j, strings.TrimSpace(j.Prompt) != "" && len(j.Prompt) <= 4096 && j.Width == 832 && j.Height == 480 && j.FPS == 24 && j.Frames == 124
+}
+
+// The normal Plug4 engine serves T2VA and FL2VA (including a single first
+// frame). Ref2VA loads the dedicated transformer_ref and AdaLN table.
+func (j job) engineKey() string {
+	if j.Mode == "ref2va" {
+		return plugRefKey
+	}
+	return j.Model
+}
+
+func (j job) nativeTask() string {
+	switch j.Mode {
+	case "fl2av", "i2v":
+		return "fl2va"
+	case "ref2va":
+		return "ref2va"
+	default:
+		return "t2va"
+	}
+}
+
+func (j job) nativePayload() map[string]any {
+	body := map[string]any{"prompt": j.Prompt, "seed": j.Seed, "frames": j.Frames, "width": j.Width, "height": j.Height, "task": j.nativeTask()}
+	if j.First != nil {
+		body["first_image"] = j.First
+	}
+	if j.Last != nil {
+		body["last_image"] = j.Last
+	}
+	if len(j.References) > 0 {
+		refs := make([]map[string]string, 0, len(j.References))
+		for _, ref := range j.References {
+			refs = append(refs, map[string]string{"kind": "image", "mime": ref.Mime, "b64": ref.B64})
+		}
+		body["refs"] = refs
+	}
+	return body
 }
 
 type server struct {
@@ -95,22 +220,27 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "application/json required", 415)
 		return
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32768))
-	if err != nil {
-		http.Error(w, "invalid request size", 413)
-		return
-	}
-	j, ok := parse(b)
-	if !ok {
-		http.Error(w, "invalid clip request", 400)
-		return
-	}
+	// Admit a single image decoder as well as a single renderer.
 	if !s.busy.CompareAndSwap(false, true) {
 		w.Header().Set("Retry-After", "5")
 		http.Error(w, "busy", 429)
 		return
 	}
 	defer s.busy.Store(false)
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mediaBodyLimit))
+	if err != nil {
+		http.Error(w, "invalid request size", 413)
+		return
+	}
+	j, ok := parse(b)
+	if !ok && len(b) > textBodyLimit && !bytes.Contains(b, []byte(`"first_image"`)) && !bytes.Contains(b, []byte(`"references"`)) {
+		http.Error(w, "invalid request size", 413)
+		return
+	}
+	if !ok {
+		http.Error(w, "invalid clip request", 400)
+		return
+	}
 	dir, err := os.MkdirTemp(s.dir, "take-")
 	if err != nil {
 		http.Error(w, "temporary storage unavailable", 500)
@@ -121,7 +251,7 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 	// request cannot permit another caller to interleave a new engine startup.
 	ctx, cancel := context.WithTimeout(r.Context(), 590*time.Second)
 	defer cancel()
-	if err := s.ensure(ctx, j.Model); err != nil {
+	if err := s.ensure(ctx, j.engineKey()); err != nil {
 		log.Printf("could not load %s: %v", j.Model, err)
 		http.Error(w, "model unavailable", 503)
 		return
@@ -132,7 +262,7 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "render failed", 502)
 		return
 	}
-	args := []string{"-nostdin", "-loglevel", "error", "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "832x480", "-framerate", "24", "-i", f + ".rgb", "-i", f + ".wav", "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", f + ".mp4"}
+	args := []string{"-nostdin", "-loglevel", "error", "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", strconv.Itoa(j.Width) + "x" + strconv.Itoa(j.Height), "-framerate", "24", "-i", f + ".rgb", "-i", f + ".wav", "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", f + ".mp4"}
 	if err := exec.CommandContext(ctx, s.ffmpeg, args...).Run(); err != nil {
 		http.Error(w, "media encode failed", 502)
 		return
@@ -172,7 +302,7 @@ func listen(port string, h http.Handler) {
 	log.Fatal(srv.ListenAndServe())
 }
 func (s *server) render(ctx context.Context, j job, f string) bool {
-	payload, _ := json.Marshal(map[string]any{"prompt": j.Prompt, "seed": j.Seed, "frames": j.Frames, "width": j.Width, "height": j.Height, "task": "t2va"})
+	payload, _ := json.Marshal(j.nativePayload())
 	req, err := http.NewRequestWithContext(ctx, "POST", s.base+"/api/generate", bytes.NewReader(payload))
 	if err != nil {
 		return false
@@ -183,11 +313,12 @@ func (s *server) render(ctx context.Context, j job, f string) bool {
 		return false
 	}
 	var ack struct {
-		ID *uint64 `json:"id"`
+		ID   *uint64 `json:"id"`
+		Task string  `json:"task"`
 	}
 	err = json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&ack)
 	res.Body.Close()
-	if err != nil || res.StatusCode != 200 || ack.ID == nil {
+	if err != nil || res.StatusCode != 200 || ack.ID == nil || (j.Mode != "t2v" && ack.Task != j.nativeTask()) {
 		return false
 	}
 	path := "/api/jobs/" + strconv.FormatUint(*ack.ID, 10)
@@ -196,6 +327,8 @@ func (s *server) render(ctx context.Context, j job, f string) bool {
 			Stage                 string
 			Width, Height, Frames int
 			Audio                 bool
+			Task                  string
+			RefCount              int `json:"ref_count"`
 		}
 		if err := s.getJSON(ctx, path, &state); err != nil {
 			return false
@@ -204,6 +337,9 @@ func (s *server) render(ctx context.Context, j job, f string) bool {
 		case "failed":
 			return false
 		case "done":
+			if j.Mode != "t2v" && (state.Task != j.nativeTask() || state.RefCount != len(j.References)) {
+				return false
+			}
 			if !state.Audio || state.Width != j.Width || state.Height != j.Height || state.Frames != j.Frames {
 				return false
 			}

@@ -2,8 +2,14 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -144,6 +150,127 @@ func TestEncode(t *testing.T) {
 	if dest := os.Getenv("TEST_MP4"); dest != "" {
 		if err := os.WriteFile(dest, w.Body.Bytes(), 0600); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func testPicture(t *testing.T, width int, mime string) picture {
+	t.Helper()
+	buf := new(bytes.Buffer)
+	im := image.NewRGBA(image.Rect(0, 0, width, 8))
+	var err error
+	if mime == "image/png" {
+		err = png.Encode(buf, im)
+	} else {
+		err = jpeg.Encode(buf, im, nil)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return picture{Mime: mime, B64: base64.StdEncoding.EncodeToString(buf.Bytes())}
+}
+
+func TestConditioning(t *testing.T) {
+	a, b := testPicture(t, 12, "image/png"), testPicture(t, 16, "image/jpeg")
+	for _, tc := range []struct {
+		mode, native, key string
+		media             map[string]any
+	}{
+		{"i2v", "fl2va", "h3-plug4", map[string]any{"first_image": a}},
+		{"fl2av", "fl2va", "h3-plug4", map[string]any{"first_image": a, "last_image": b}},
+		{"ref2va", "ref2va", plugRefKey, map[string]any{"references": []picture{a, b}}},
+	} {
+		tc.media["prompt"], tc.media["orientation"], tc.media["mode"] = "p", "portrait", tc.mode
+		data, _ := json.Marshal(tc.media)
+		j, ok := parse(data)
+		if !ok || j.Width != 480 || j.Height != 832 || j.Model != "h3-plug4" || j.engineKey() != tc.key {
+			t.Fatal(tc.mode, "wrong engine or dimensions")
+		}
+		p := j.nativePayload()
+		if p["task"] != tc.native || p["width"] != 480 || p["height"] != 832 {
+			t.Fatal(tc.mode, "wrong task or size")
+		}
+		switch tc.mode {
+		case "ref2va":
+			refs := p["refs"].([]map[string]string)
+			if len(refs) != 2 || refs[0]["kind"] != "image" || refs[0]["b64"] != a.B64 || refs[1]["b64"] != b.B64 || refs[1]["mime"] != b.Mime || p["first_image"] != nil {
+				t.Fatal("reference order, kind or encoding lost")
+			}
+		default:
+			if *p["first_image"].(*picture) != a || p["refs"] != nil {
+				t.Fatal("missing first frame")
+			}
+			if tc.mode == "i2v" && p["last_image"] != nil || tc.mode == "fl2av" && *p["last_image"].(*picture) != b {
+				t.Fatal("wrong last frame")
+			}
+		}
+	}
+}
+
+func TestRejectBadConditioning(t *testing.T) {
+	a := testPicture(t, 16, "image/png")
+	for i, m := range []map[string]any{
+		{"first_image": a},
+		{"mode": "i2v", "model": "fasth3-v2", "first_image": a},
+		{"mode": "i2v", "first_image": a, "last_image": a},
+		{"mode": "i2v", "first_image": picture{"image/jpeg", a.B64}},
+		{"mode": "i2v", "first_image": picture{"image/png", "%%%"}},
+		{"mode": "i2v", "first_image": picture{"image/png", "AA=="}},
+		{"mode": "i2v", "first_image": testPicture(t, 4097, "image/png")},
+		{"mode": "i2v", "first_image": map[string]string{"mime": a.Mime, "b64": a.B64, "url": "https://example.test"}},
+		{"mode": "fl2av", "first_image": a},
+		{"mode": "fl2av", "first_image": a, "last_image": a, "references": []picture{a}},
+		{"mode": "ref2va", "references": []picture{}},
+		{"mode": "ref2va", "references": []picture{a, a, a, a, a}},
+		{"mode": "ref2va", "references": []picture{a}, "last_image": a},
+		{"mode": "ref2va", "model": plugRefKey, "references": []picture{a}},
+		{"mode": "unknown"},
+		{"orientation": "portrait", "width": 832},
+		{"orientation": "square"},
+	} {
+		m["prompt"] = "p"
+		body, _ := json.Marshal(m)
+		if _, ok := parse(body); ok {
+			t.Fatalf("invalid input %d accepted", i)
+		}
+	}
+	remaining := 1
+	if a.valid(&remaining) {
+		t.Fatal("aggregate byte cap ignored")
+	}
+}
+
+// The reference model uses its own table, transformer and cache key, while
+// retaining the same Plug4 LoRA. No GPU or downloaded weights needed.
+func TestReferenceEngine(t *testing.T) {
+	s := &server{volume: t.TempDir(), dir: t.TempDir()}
+	original := plugRefRecipe
+	defer func() { plugRefRecipe = original }()
+	digest := sha256.Sum256([]byte("test"))
+	plugRefRecipe.tableHash = hex.EncodeToString(digest[:])
+	for _, path := range []string{
+		"weights/h3-base/tokenizer/x", "weights/h3-base/text_encoder/x",
+		"weights/h3-base/vae/x", "weights/h3-base/audio_vae/x",
+		"weights/h3-ref2va/transformer_ref/x",
+		"h3-rs/plug4/generator_lora.safetensors",
+		tableDir + "/h3-plug4-ref.adaln.safetensors",
+	} {
+		dest := filepath.Join(s.volume, path)
+		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dest, []byte("test"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args, err := s.prepare(t.Context(), plugRefKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := strings.Join(args, " ")
+	for _, want := range []string{"--task ref2va", "--variant h3-plug4 ", "/active/transformer_ref ", "--weights mxfp8"} {
+		if !strings.Contains(cmd, want) {
+			t.Fatal("missing", want)
 		}
 	}
 }
