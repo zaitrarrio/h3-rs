@@ -1568,6 +1568,11 @@ pub fn serve(
             // Requested settings. Prequantized checkpoints can store their own formats.
             "settings": {
                 "weights": s.attn.weights.to_string(),
+                "nvfp4_activation_policy": match std::env::var("H3_NVFP4_A4").as_deref() {
+                    Ok("1") => "w4a4",
+                    Ok("0") => "w4a16",
+                    _ => "checkpoint",
+                },
                 "encoder_weights": format!("{:?}", s.encoder.encoder_weights).to_lowercase(),
                 "decoder": if s.preview { "taeh3" } else if s.attn.fast_vae.is_some() { "sol" }
                     else if s.attn.vae_decoder.is_some() { "release" } else { "vae" },
