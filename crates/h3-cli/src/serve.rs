@@ -365,6 +365,11 @@ impl Job {
             "width": self.out.0, "height": self.out.1, "total_frames": self.geometry.frames,
             "canvas_width": self.geometry.width, "canvas_height": self.geometry.height,
             "tokens": self.tokens, "prompt_source": self.prompt_source, "encode_s": self.encode_s, "prepare_s": self.prepare_s,
+            "seconds": {
+                "prompt": self.encode_s, "prepare": self.prepare_s,
+                "denoise": self.steps.iter().sum::<f64>(), "decode": self.decode_s,
+                "total": self.total_s,
+            },
             "steps": self.steps, "total_steps": self.total_steps, "decode_s": self.decode_s,
             "elapsed_s": self.started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0),
             "total_s": self.total_s, "frames": self.frames, "audio": self.audio.is_some(), "error": self.error,
@@ -1559,6 +1564,7 @@ pub fn serve(
     let shared = Arc::new(Shared {
         jobs: Mutex::new(Vec::new()),
         info: Mutex::new(json!({
+            "engine": "h3", "version": env!("CARGO_PKG_VERSION"),
             "ready": false, "error": null, "backend": null, "model": null,
             "synthetic": s.synthetic, "gallery": null,
             "max_pixels": s.max_pixels, "max_frames": s.max_frames, "fps": packing::FPS, "sample_rate": 32000,
@@ -2558,6 +2564,7 @@ mod tests {
                 let (_, info) = http_json(&addr, "GET", "/api/info", None);
                 assert!(info["error"].is_null(), "{info}");
                 if info["ready"].as_bool() == Some(true) {
+                    assert_eq!(info["engine"], "h3");
                     return (addr, info);
                 }
             }
@@ -2597,6 +2604,10 @@ mod tests {
         assert_eq!(code, 200, "{v}");
         let st = wait_job(&addr, v["id"].as_u64().unwrap());
         assert_eq!(st["stage"], json!("done"), "{st}");
+
+        assert_eq!(st["seconds"]["prompt"], st["encode_s"]);
+        assert_eq!(st["seconds"]["total"], st["total_s"]);
+        assert!(st["seconds"]["denoise"].as_f64().unwrap() > 0.0);
 
         // Another recipe (an adapter strength, a step count) is never served this file.
         let (_, info) = start_engine(with("steps=Some(25)"));
