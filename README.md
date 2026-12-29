@@ -195,7 +195,13 @@ Every preset's tables are precomputed in R2 `fv-weights` under
 
 ComfyUI single-file checkpoints (`fastvideo_fasth3_trim_8step_nvfp4.safetensors`
 and the like) are read directly: `--transformer <file>`; their NVFP4 linears
-are dequantized to bf16 on the device at load.
+stay packed on device. By default a stored activation scale selects W4A4.
+Without that scale the CUDA path expands the weights into scratch space
+for BF16 computation. For performance experiments, start the server with
+`H3_NVFP4_A4=1` to force 4-bit activations or `H3_NVFP4_A4=0` to keep
+16-bit activations. This choice can change the generated video and audio.
+`/api/info` reports the requested policy in `settings.nvfp4_activation_policy`
+and each job reports stage timings in seconds at `/api/jobs/<id>`.
 
 `--weights int8 | int4[-hqq][-gN][-ffn] | nvfp4` quantizes at load as well;
 `--stream-blocks` keeps the block weights in host memory and uploads them per

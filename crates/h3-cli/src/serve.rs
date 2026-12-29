@@ -365,6 +365,11 @@ impl Job {
             "width": self.out.0, "height": self.out.1, "total_frames": self.geometry.frames,
             "canvas_width": self.geometry.width, "canvas_height": self.geometry.height,
             "tokens": self.tokens, "prompt_source": self.prompt_source, "encode_s": self.encode_s, "prepare_s": self.prepare_s,
+            "seconds": {
+                "prompt": self.encode_s, "prepare": self.prepare_s,
+                "denoise": self.steps.iter().sum::<f64>(), "decode": self.decode_s,
+                "total": self.total_s,
+            },
             "steps": self.steps, "total_steps": self.total_steps, "decode_s": self.decode_s,
             "elapsed_s": self.started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0),
             "total_s": self.total_s, "frames": self.frames, "audio": self.audio.is_some(), "error": self.error,
@@ -1559,6 +1564,22 @@ pub fn serve(
     let shared = Arc::new(Shared {
         jobs: Mutex::new(Vec::new()),
         info: Mutex::new(json!({
+            "engine": "h3", "version": env!("CARGO_PKG_VERSION"),
+            // Requested settings. Prequantized checkpoints can store their own formats.
+            "settings": {
+                "weights": s.attn.weights.to_string(),
+                "nvfp4_activation_policy": match std::env::var("H3_NVFP4_A4").as_deref() {
+                    Ok("1") => "w4a4",
+                    Ok("0") => "w4a16",
+                    _ => "checkpoint",
+                },
+                "encoder_weights": format!("{:?}", s.encoder.encoder_weights).to_lowercase(),
+                "decoder": if s.preview { "taeh3" } else if s.attn.fast_vae.is_some() { "sol" }
+                    else if s.attn.vae_decoder.is_some() { "release" } else { "vae" },
+                "decoder_weights": s.attn.decoder_weights.to_string(),
+                "pv8": s.attn.pv8, "qk8": s.attn.vsa_qk8 || s.attn.pv8,
+                "stream_blocks": s.attn.stream_blocks,
+            },
             "ready": false, "error": null, "backend": null, "model": null,
             "synthetic": s.synthetic, "gallery": null,
             "max_pixels": s.max_pixels, "max_frames": s.max_frames, "fps": packing::FPS, "sample_rate": 32000,
@@ -2558,6 +2579,9 @@ mod tests {
                 let (_, info) = http_json(&addr, "GET", "/api/info", None);
                 assert!(info["error"].is_null(), "{info}");
                 if info["ready"].as_bool() == Some(true) {
+                    assert_eq!(info["engine"], "h3");
+                    assert!(info["settings"]["decoder"].is_string());
+                    assert!(info["settings"]["pv8"].is_boolean());
                     return (addr, info);
                 }
             }
@@ -2597,6 +2621,10 @@ mod tests {
         assert_eq!(code, 200, "{v}");
         let st = wait_job(&addr, v["id"].as_u64().unwrap());
         assert_eq!(st["stage"], json!("done"), "{st}");
+
+        assert_eq!(st["seconds"]["prompt"], st["encode_s"]);
+        assert_eq!(st["seconds"]["total"], st["total_s"]);
+        assert!(st["seconds"]["denoise"].as_f64().unwrap() > 0.0);
 
         // Another recipe (an adapter strength, a step count) is never served this file.
         let (_, info) = start_engine(with("steps=Some(25)"));
