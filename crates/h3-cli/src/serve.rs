@@ -1565,6 +1565,16 @@ pub fn serve(
         jobs: Mutex::new(Vec::new()),
         info: Mutex::new(json!({
             "engine": "h3", "version": env!("CARGO_PKG_VERSION"),
+            // Requested settings. Prequantized checkpoints can store their own formats.
+            "settings": {
+                "weights": s.attn.weights.to_string(),
+                "encoder_weights": format!("{:?}", s.encoder.encoder_weights).to_lowercase(),
+                "decoder": if s.preview { "taeh3" } else if s.attn.fast_vae.is_some() { "sol" }
+                    else if s.attn.vae_decoder.is_some() { "release" } else { "vae" },
+                "decoder_weights": s.attn.decoder_weights.to_string(),
+                "pv8": s.attn.pv8, "qk8": s.attn.vsa_qk8 || s.attn.pv8,
+                "stream_blocks": s.attn.stream_blocks,
+            },
             "ready": false, "error": null, "backend": null, "model": null,
             "synthetic": s.synthetic, "gallery": null,
             "max_pixels": s.max_pixels, "max_frames": s.max_frames, "fps": packing::FPS, "sample_rate": 32000,
@@ -2565,6 +2575,8 @@ mod tests {
                 assert!(info["error"].is_null(), "{info}");
                 if info["ready"].as_bool() == Some(true) {
                     assert_eq!(info["engine"], "h3");
+                    assert!(info["settings"]["decoder"].is_string());
+                    assert!(info["settings"]["pv8"].is_boolean());
                     return (addr, info);
                 }
             }
